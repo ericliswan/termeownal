@@ -100,6 +100,8 @@ This was verified with a user who shares a group with the test account.
 
 For any delta with an unknown short ID, call `GetThread(short)` before applying it (AGENTS §6.3). termeownal does that for a new DM's echo too, so it doesn't call `FetchThreadID(<fbid>)` again; the thread's `ThreadKey` should be `<fbid>`, but `GetThread` on a thread this new hasn't been checked against Instagram yet. termeownal skips step 2: the search result already has the name.
 
+If the first message fails, its thread stays cached and can be retried after a restart. The adapter no longer remembers that the thread is new, so it calls `FetchThreadID(<fbid>)`, then `GetThread(<fbid>)` in case the key is a group's. When neither finds a thread, it sends as in step 3.
+
 ## 7. Messages, folders and other details
 
 - Message IDs look like `mid.$<base64-ish>`. `id` and `message_id` are equal. The `SendMessage` response ID equals the echo's ID.
