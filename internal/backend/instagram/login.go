@@ -128,7 +128,6 @@ func (l *Login) Submit(ctx context.Context, values map[string]string) (core.Logi
 	return l.submitCookies(ctx, values)
 }
 
-// pasteStep asks for a paste.
 func pasteStep() core.LoginStep {
 	return core.LoginStep{
 		Instructions: loginInstructions,
@@ -182,7 +181,6 @@ func result(ctx context.Context, c *cookies.Cookies, check func(context.Context,
 	return core.LoginStep{Result: &core.LoginResult{Me: me, Auth: auth}}, nil
 }
 
-// cookieStep asks for each cookie.
 func cookieStep() core.LoginStep {
 	var fields []core.LoginField
 	for _, name := range cookies.IGRequiredCookies {

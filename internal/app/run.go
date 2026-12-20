@@ -57,14 +57,12 @@ func Run(ctx context.Context, b core.Backend, st *store.Store, s core.Session, s
 
 // actions runs UI requests against the cache and the backend.
 type actions struct {
-	ctx        context.Context
-	b          core.Backend
-	st         *store.Store
-	log        zerolog.Logger
-	sendTyping bool
-	// notify is the notify setting.
-	notify bool
-	// notifyPreview is the notify_preview setting.
+	ctx           context.Context
+	b             core.Backend
+	st            *store.Store
+	log           zerolog.Logger
+	sendTyping    bool
+	notify        bool
 	notifyPreview bool
 }
 
@@ -176,8 +174,6 @@ func (a actions) Mute(thread core.ThreadID, muted bool) tea.Cmd {
 	})
 }
 
-// call runs f, bounded by sendTimeout, as a command that returns an ErrorMsg
-// naming what if f fails.
 // SearchUsers finds people to message.
 func (a actions) SearchUsers(query string) tea.Cmd {
 	return func() tea.Msg {
@@ -209,6 +205,8 @@ func (a actions) StartDM(with core.User) tea.Cmd {
 	}
 }
 
+// call runs f, bounded by sendTimeout, as a command that returns an ErrorMsg
+// naming what if f fails.
 func (a actions) call(what string, f func(context.Context) error) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(a.ctx, sendTimeout)

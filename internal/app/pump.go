@@ -68,7 +68,6 @@ func newPump(b core.Backend, st *store.Store, to uiSender, log zerolog.Logger) *
 	return &pump{b: b, st: st, ui: to, log: log, connect: make(chan struct{}, 1), wait: backoff}
 }
 
-// maxBackoff is the longest wait between retries.
 const maxBackoff = time.Minute
 
 // backoff is the wait before retry n: 1 s doubling to a minute, less up to a

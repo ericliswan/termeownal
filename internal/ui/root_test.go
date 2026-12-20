@@ -157,7 +157,6 @@ func (a *backendActions) StartDM(with core.User) tea.Cmd {
 	}
 }
 
-// call runs f unless changeErr is set, returning an ErrorMsg on failure.
 func (a *backendActions) call(f func() error) tea.Cmd {
 	return func() tea.Msg {
 		err := a.changeErr
@@ -281,7 +280,6 @@ func (h *harness) expire() {
 	}
 }
 
-// openMessages returns the open thread's messages with text.
 func (h *harness) openMessages(text string) []core.Message {
 	h.t.Helper()
 	id, ok := h.m.chat.Thread()
@@ -461,7 +459,6 @@ func TestEmojiSuggestionsTakeTabAndEsc(t *testing.T) {
 	}
 }
 
-// selectedReactions returns the reactions to the selected message.
 func (h *harness) selectedReactions() []core.Reaction {
 	h.t.Helper()
 	sel, ok := h.m.chat.Selected()
@@ -1067,7 +1064,6 @@ func TestIncomingTextCantInjectEscapes(t *testing.T) {
 	}
 }
 
-// TestRunsInProgram checks the model in a real Bubble Tea program loop.
 func TestRunsInProgram(t *testing.T) {
 	b := newFake(t)
 	tm := teatest.NewTestModel(t, New(&backendActions{b: b}, clock), teatest.WithInitialTermSize(100, 30))
@@ -1091,7 +1087,6 @@ func (h *harness) sendOwn(text string) core.Message {
 	return sel
 }
 
-// loaded returns the loaded copy of msg.
 func (h *harness) loaded(msg core.Message) core.Message {
 	h.t.Helper()
 	for _, o := range h.m.threads[msg.Thread].Messages {

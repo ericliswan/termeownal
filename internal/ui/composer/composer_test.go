@@ -24,7 +24,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// typing returns a focused composer after typing text and pressing keys.
 func typing(t *testing.T, text string, keys ...tea.KeyPressMsg) Model {
 	t.Helper()
 	m := New()

@@ -158,7 +158,6 @@ func Open(ctx context.Context, path string) (*Store, error) {
 // Close closes the cache.
 func (s *Store) Close() error { return s.db.Close() }
 
-// migrate applies migrations until the schema is at version to.
 func migrate(ctx context.Context, db *sql.DB, to int) error {
 	var v int
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&v); err != nil {
@@ -183,13 +182,12 @@ func migrate(ctx context.Context, db *sql.DB, to int) error {
 	return nil
 }
 
-// inTx runs f in a transaction and commits if it returns nil.
 func inTx(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }() // a no-op after Commit
+	defer func() { _ = tx.Rollback() }()
 	if err := f(tx); err != nil {
 		return err
 	}

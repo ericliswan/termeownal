@@ -307,7 +307,6 @@ func putReaction(ctx context.Context, tx execer, msg core.MessageID, r core.Reac
 	return err
 }
 
-// execer is a *sql.DB or a *sql.Tx.
 type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }

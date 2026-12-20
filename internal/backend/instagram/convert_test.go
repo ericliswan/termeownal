@@ -76,7 +76,6 @@ var fixtureThreads = []core.Thread{
 	},
 }
 
-// loadMailbox reads testdata/mailbox.json.
 func loadMailbox(t *testing.T) *slidetypes.MailboxResponse {
 	t.Helper()
 	data, err := os.ReadFile("testdata/mailbox.json")

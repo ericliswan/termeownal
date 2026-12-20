@@ -237,7 +237,6 @@ func (f *fakeUpstream) emit(ctx context.Context, ev slidetypes.ClientEvent) erro
 	return handle(ctx, ev)
 }
 
-// testSession is a saved session with the test cookies.
 func testSession(state json.RawMessage, seq int64) core.Session {
 	auth, err := json.Marshal(authData{Cookies: testCookies, State: state})
 	if err != nil {
@@ -284,7 +283,6 @@ func handle(t *testing.T, b *Backend, ev slidetypes.ClientEvent) {
 	}
 }
 
-// delta parses a delta as upstream does.
 func delta(t *testing.T, js string) *slidetypes.Delta {
 	t.Helper()
 	var d slidetypes.Delta

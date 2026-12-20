@@ -42,7 +42,6 @@ import (
 // blocks.
 const queueSize = 64
 
-// errClosed is returned by calls made after Close.
 var errClosed = errors.New("instagram: backend closed")
 
 // upstream is the part of instameow.Client the backend uses, so tests can
