@@ -17,6 +17,7 @@
 package instagram
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -168,5 +169,67 @@ func TestStartDMWithSomeoneNew(t *testing.T) {
 	req = reqs[0].(*slidetypes.SendTextRequest)
 	if req.IGThreadIGID == nil || *req.IGThreadIGID != "3400000000000009" || req.RecipientIGIDs != nil {
 		t.Errorf("sent to thread %v, recipients %q", req.IGThreadIGID, req.RecipientIGIDs)
+	}
+}
+
+// After a restart the backend no longer knows a new DM StartDM found, but
+// the app may still have its cached thread with a failed first message.
+func TestNewDMAfterRestart(t *testing.T) {
+	f := newFakeUpstream(t)
+	b := newTestBackend(t, f, testSession(testState, 400))
+	f.takeCalls()
+	key := core.ThreadID(dave.ID)
+
+	if msgs, more, err := b.History(t.Context(), key, "", 20); err != nil || msgs != nil || more {
+		t.Errorf("history: %v, %v, %v", msgs, more, err)
+	}
+	// It might be a group, whose key is its short ID.
+	if calls, _ := f.takeCalls(); !slices.Equal(calls, []string{"FetchThreadID 10000000000000009", "GetThread 10000000000000009"}) {
+		t.Errorf("history: calls = %q", calls)
+	}
+
+	if err := b.Send(t.Context(), key, "placeholder sent", "7000000000000000001", ""); err != nil {
+		t.Fatal(err)
+	}
+	calls, reqs := f.takeCalls()
+	if !slices.Equal(calls, []string{"SendMessage"}) {
+		t.Fatalf("send: calls = %q", calls)
+	}
+	req := reqs[0].(*slidetypes.SendTextRequest)
+	if req.IGThreadIGID != nil || !slices.Equal(req.RecipientIGIDs, []string{"10000000000000009"}) {
+		t.Errorf("sent to thread %v, recipients %q", req.IGThreadIGID, req.RecipientIGIDs)
+	}
+}
+
+func TestThreadLookupFails(t *testing.T) {
+	f := newFakeUpstream(t)
+	f.fail["FetchThreadID 10000000000000009"] = errors.New("fake network error")
+	b := newTestBackend(t, f, testSession(testState, 400))
+	key := core.ThreadID(dave.ID)
+
+	if _, _, err := b.History(t.Context(), key, "", 20); err == nil {
+		t.Error("history: no error")
+	}
+	f.fail["FetchThreadID 10000000000000009"] = errors.New("fake network error")
+	if err := b.Send(t.Context(), key, "placeholder sent", "7000000000000000001", ""); err == nil {
+		t.Error("send: no error")
+	}
+	// Only Instagram saying there's no thread makes it a new DM.
+	if b.isNewDM(key) {
+		t.Error("dave is a new DM")
+	}
+
+	// It must not be a group either, which a cancelled lookup can't tell.
+	f.takeCalls()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := b.History(ctx, key, "", 20); err == nil {
+		t.Error("cancelled history: no error")
+	}
+	if calls, _ := f.takeCalls(); slices.Contains(calls, "GetThread 10000000000000009") {
+		t.Errorf("cancelled history: calls = %q", calls)
+	}
+	if b.isNewDM(key) {
+		t.Error("cancelled history: dave is a new DM")
 	}
 }

@@ -238,6 +238,31 @@ func (s *Store) AddMessage(ctx context.Context, m core.Message) error {
 	return nil
 }
 
+// AddFirstMessage stores m, a local message being sent, with t, the empty
+// thread of a new DM, which exists only on this side until m's echo. A
+// cached thread with t's ID is left as it is.
+func (s *Store) AddFirstMessage(ctx context.Context, t core.Thread, m core.Message) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var cached bool
+		err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM threads WHERE thread_key = ?)", t.ID).Scan(&cached)
+		if err != nil {
+			return err
+		}
+		if !cached {
+			t.Messages = nil
+			if err := putThread(ctx, tx, t, false); err != nil {
+				return err
+			}
+		}
+		_, err = putMessage(ctx, tx, m)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("cache first message: %w", err)
+	}
+	return nil
+}
+
 // putMessage stores m unless it is cached already, and reports whether it
 // was added.
 func putMessage(ctx context.Context, tx *sql.Tx, m core.Message) (bool, error) {

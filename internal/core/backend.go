@@ -70,7 +70,9 @@ type Backend interface {
 	// its newest messages if the backend returns them. If they have never
 	// talked, it returns an empty thread that exists only on this side:
 	// History finds no messages in it, and the service creates it on the
-	// first Send, whose echo arrives after a ThreadUpdated for it.
+	// first Send, whose echo arrives after a ThreadUpdated for it. History
+	// and Send work the same way after a restart, without StartDM, for such
+	// a thread cached with a first message that failed.
 	StartDM(ctx context.Context, with User) (Thread, error)
 
 	// Typing tells thread's members whether the user is typing. Without a

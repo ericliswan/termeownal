@@ -73,13 +73,10 @@ type Backend struct {
 	emitMu sync.Mutex
 	seq    int64
 
-	mu      sync.Mutex
-	closed  bool
-	auth    core.AuthData // nil until Restore
-	threads []*seedThread
-	// newDMs holds the people StartDM gave an empty thread with, by thread
-	// ID, until the first Send creates it.
-	newDMs   map[core.ThreadID]core.User
+	mu       sync.Mutex
+	closed   bool
+	auth     core.AuthData // nil until Restore
+	threads  []*seedThread
 	sentOTID map[string]bool
 	nextOTID int64
 	nextMID  int64
@@ -100,7 +97,6 @@ func New(opts Options) *Backend {
 		ctx:      ctx,
 		cancel:   cancel,
 		threads:  seedData(opts.Now()),
-		newDMs:   make(map[core.ThreadID]core.User),
 		sentOTID: make(map[string]bool),
 		rng:      rand.New(rand.NewPCG(3, 4)),
 	}
@@ -141,8 +137,8 @@ func (b *Backend) History(_ context.Context, thread core.ThreadID, before core.M
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t, err := b.threadLocked(thread)
-	if _, ok := b.newDMs[thread]; ok && err != nil && b.readyLocked() == nil {
-		return nil, false, nil // a new DM has no messages yet
+	if _, ok := b.newDMLocked(thread); ok {
+		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
@@ -176,11 +172,10 @@ func (b *Backend) Send(_ context.Context, thread core.ThreadID, text, otid strin
 	defer b.mu.Unlock()
 	t, err := b.threadLocked(thread)
 	created := false
-	if u, ok := b.newDMs[thread]; ok && err != nil && b.readyLocked() == nil {
+	if u, ok := b.newDMLocked(thread); ok {
 		// The first message creates the thread, as on Instagram.
 		t = &seedThread{Thread: core.Thread{ID: thread, Title: defaultTitle([]core.User{u}), Members: []core.User{u}, ReadUpTo: map[core.UserID]time.Time{}}}
 		b.threads = append(b.threads, t)
-		delete(b.newDMs, thread)
 		created, err = true, nil
 	}
 	if err != nil {
@@ -471,11 +466,25 @@ func (b *Backend) StartDM(_ context.Context, with core.User) (core.Thread, error
 	} else if rerr := b.readyLocked(); rerr != nil {
 		return core.Thread{}, rerr
 	}
-	if !slices.ContainsFunc(slices.Concat(people, strangers), func(u core.User) bool { return u.ID == with.ID }) {
+	if _, ok := b.newDMLocked(id); !ok {
 		return core.Thread{}, fmt.Errorf("fake: start DM: unknown user %d", with.ID)
 	}
-	b.newDMs[id] = with
 	return core.Thread{ID: id, Title: defaultTitle([]core.User{with}), Members: []core.User{with}}, nil
+}
+
+// newDMLocked returns the person a 1:1 thread with key id would be with, if
+// the backend is ready and there's no such thread yet: on Instagram, the
+// first message creates it.
+func (b *Backend) newDMLocked(id core.ThreadID) (core.User, bool) {
+	if b.readyLocked() != nil || slices.ContainsFunc(b.threads, func(t *seedThread) bool { return t.ID == id }) {
+		return core.User{}, false
+	}
+	everyone := slices.Concat(people, strangers)
+	i := slices.IndexFunc(everyone, func(u core.User) bool { return core.ThreadID(u.ID) == id })
+	if i < 0 {
+		return core.User{}, false
+	}
+	return everyone[i], true
 }
 
 // view returns a copy of a thread as Snapshot shows it, or the zero Thread

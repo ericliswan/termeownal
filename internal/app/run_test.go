@@ -107,7 +107,7 @@ func TestFailedSendSurvivesRestart(t *testing.T) {
 	}
 	b.Close()
 	local := core.Message{ID: "local:otid-1", Thread: 101, Sender: 1, At: testNow, Text: "hi", OTID: "otid-1", State: core.Sending}
-	sent, ok := actions{ctx: ctx, b: b, st: st}.Send(local)().(ui.SentMsg)
+	sent, ok := actions{ctx: ctx, b: b, st: st, newDMs: new(newDMs)}.Send(local)().(ui.SentMsg)
 	if !ok || sent.Err == nil {
 		t.Fatalf("Send with the backend closed = %+v, want an error", sent)
 	}
@@ -122,6 +122,50 @@ func TestFailedSendSurvivesRestart(t *testing.T) {
 	i := slices.IndexFunc(msgs, func(m core.Message) bool { return m.ID == local.ID })
 	if i < 0 || msgs[i].State != core.SendFailed || msgs[i].OTID != local.OTID {
 		t.Fatalf("cached messages = %+v, want %s failed", msgs, local.ID)
+	}
+}
+
+// A new DM's thread is cached with its first message, so if that fails the
+// next start still lists the thread, and the message can be retried.
+func TestNewDMSurvivesRestart(t *testing.T) {
+	b := restoredFake(t)
+	st := openStore(t)
+	ctx := context.Background()
+	a := actions{ctx: ctx, b: b, st: st, newDMs: new(newDMs)}
+	olivia := core.User{ID: 201, Username: "olivia.green", Name: "Olivia Green"}
+	started, ok := a.StartDM(olivia)().(ui.DMStartedMsg)
+	if !ok || started.Err != nil {
+		t.Fatalf("StartDM = %+v", started)
+	}
+	b.Close()
+	local := core.Message{ID: "local:otid-1", Thread: started.Thread.ID, Sender: 1, At: testNow, Text: "hi", OTID: "otid-1", State: core.Sending}
+	if sent, ok := a.Send(local)().(ui.SentMsg); !ok || sent.Err == nil {
+		t.Fatalf("Send with the backend closed = %+v, want an error", sent)
+	}
+
+	if err := st.FailUnsent(ctx); err != nil { // as the next start does
+		t.Fatal(err)
+	}
+	_, cached, err := st.Snapshot(ctx, snapshotMessages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(cached, func(t core.Thread) bool { return t.ID == started.Thread.ID })
+	if i < 0 {
+		t.Fatalf("thread %d not cached", started.Thread.ID)
+	}
+	if th := cached[i]; th.Title != started.Thread.Title || len(th.Messages) != 1 || th.Messages[0].State != core.SendFailed {
+		t.Fatalf("cached thread = %+v, want %q with the failed message", th, started.Thread.Title)
+	}
+
+	// The next start's backend has never heard of the new DM.
+	a = actions{ctx: ctx, b: restoredFake(t), st: st, newDMs: new(newDMs)}
+	hist, ok := a.History(started.Thread.ID, "", 50)().(ui.HistoryMsg)
+	if !ok || hist.Err != nil || !slices.Equal(ids(hist.Messages), []core.MessageID{local.ID}) {
+		t.Fatalf("History = %+v, want the failed message", hist)
+	}
+	if sent, ok := a.Send(hist.Messages[0])().(ui.SentMsg); !ok || sent.Err != nil {
+		t.Fatalf("retry = %+v", sent)
 	}
 }
 
@@ -196,7 +240,7 @@ func TestStartDMCachesOnlyAThreadThatExists(t *testing.T) {
 	b := restoredFake(t)
 	st := openStore(t)
 	ctx := context.Background()
-	a := actions{ctx: ctx, b: b, st: st}
+	a := actions{ctx: ctx, b: b, st: st, newDMs: new(newDMs)}
 
 	found, ok := a.SearchUsers("priya")().(ui.SearchMsg)
 	if !ok || found.Err != nil || found.Query != "priya" || len(found.Users) != 2 {

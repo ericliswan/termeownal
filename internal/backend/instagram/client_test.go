@@ -882,6 +882,7 @@ func TestThreadIDLookup(t *testing.T) {
 	f := newFakeUpstream(t)
 	f.ids[int64(alice.ID)] = &instameow.ThreadIGIDs{ShortID: "3400000000000001", LongID: "340282366841710300949128000000000000001"}
 	f.threads["3400000000000002"] = f.mailbox.Mailbox.ThreadsByFolder.Edges[1].Node.AsIGDirectThread
+	f.fail["FetchThreadID 10000000000000005"] = errors.New("fake network error")
 	b := newTestBackend(t, f, testSession(testState, 400))
 	f.takeCalls()
 
@@ -897,7 +898,7 @@ func TestThreadIDLookup(t *testing.T) {
 			calls: []string{"SendMessage"}, short: "3400000000000001"},
 		{name: "group by its short ID", thread: 3400000000000002,
 			calls: []string{"FetchThreadID 3400000000000002", "GetThread 3400000000000002", "SendMessage"}, short: "3400000000000002"},
-		{name: "unknown", thread: 10000000000000005,
+		{name: "lookup fails", thread: 10000000000000005,
 			calls: []string{"FetchThreadID 10000000000000005", "GetThread 10000000000000005"}},
 	} {
 		err := b.Send(t.Context(), step.thread, "placeholder sent", "7000000000000000002", "")
