@@ -96,7 +96,6 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// history returns every cached message of thread.
 func history(t *testing.T, s *Store, thread core.ThreadID) []core.Message {
 	t.Helper()
 	msgs, _, err := s.History(t.Context(), thread, "", 1000)

@@ -42,12 +42,10 @@ var knownSubtypes = []slidetypes.ThreadSubtype{
 	slidetypes.ThreadSubtypeGroup,
 }
 
-// idsOf returns a thread's short and long IDs.
 func idsOf(t *slidetypes.ThreadInfo) threadIDs {
 	return threadIDs{short: t.ID, long: t.ThreadID}
 }
 
-// convertThread converts a thread for the logged-in user me.
 func convertThread(t *slidetypes.ThreadInfo, me core.UserID, log zerolog.Logger) core.Thread {
 	key := core.ThreadID(t.ThreadKey)
 	out := core.Thread{

@@ -37,7 +37,6 @@ const queueSize = 64
 // snapshotMessages is how many recent messages Snapshot returns per thread.
 const snapshotMessages = 20
 
-// errClosed is returned by calls made after Close.
 var errClosed = errors.New("fake: backend closed")
 
 // Options configures a Backend. The zero value is valid.

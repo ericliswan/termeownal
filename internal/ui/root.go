@@ -43,7 +43,6 @@ import (
 // Smallest usable terminal.
 const minWidth, minHeight = 60, 15
 
-// historyPage is how many messages one History call asks for.
 const historyPage = 50
 
 // echoTimeout is how long a message the service accepted waits for its echo
@@ -181,7 +180,6 @@ type restoreMsg struct {
 	err  error
 }
 
-// errNoEcho marks a message that was accepted but never echoed.
 var errNoEcho = errors.New("send: no confirmation from the server")
 
 // ErrorMsg reports a failed action. It shows in the status bar until the
@@ -207,7 +205,6 @@ type threadState struct {
 	typing map[core.UserID]int
 }
 
-// typers lists the members typing now.
 func (st *threadState) typers() []core.UserID {
 	return slices.Collect(maps.Keys(st.typing))
 }
@@ -639,7 +636,6 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// searchKey handles a key in the new message box.
 func (m Model) searchKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var res overlay.SearchResult
 	m.search, res = m.search.Update(k)
@@ -868,7 +864,6 @@ func (m *Model) mute(thread core.ThreadID) tea.Cmd {
 	}
 }
 
-// setMuted sets whether a known thread is muted.
 func (m *Model) setMuted(thread core.ThreadID, muted bool) {
 	if st, ok := m.threads[thread]; ok {
 		st.Muted = muted
@@ -896,7 +891,6 @@ func (m *Model) setReaction(thread core.ThreadID, msg core.MessageID, user core.
 	})
 }
 
-// updateMessage applies f to a loaded message, if it is loaded.
 func (m *Model) updateMessage(thread core.ThreadID, msg core.MessageID, f func(*core.Message)) {
 	st, ok := m.threads[thread]
 	if !ok {
@@ -993,7 +987,6 @@ func (m Model) fail(err error) Model {
 	return m
 }
 
-// errorText is how err is shown to the user.
 func errorText(err error) string {
 	if errors.Is(err, core.ErrRateLimited) {
 		return "Instagram is rate-limiting this account; wait a while before retrying."
@@ -1035,7 +1028,6 @@ func (m *Model) notify(msg core.Message) tea.Cmd {
 	return m.act.Notify(title, cleanLine(chat.Body(cleanMessage(msg))))
 }
 
-// has reports whether thread holds a message with ID id.
 func (m *Model) has(thread core.ThreadID, id core.MessageID) bool {
 	st, ok := m.threads[thread]
 	return ok && slices.ContainsFunc(st.Messages, func(o core.Message) bool { return o.ID == id })

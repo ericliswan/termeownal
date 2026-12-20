@@ -62,7 +62,6 @@ func (m *idMap) add(key core.ThreadID, ids threadIDs) {
 	m.byLong[ids.long] = key
 }
 
-// addUser records a user's FBID by IGID.
 func (m *idMap) addUser(igid string, fbid core.UserID) {
 	if igid == "" || fbid == 0 {
 		return
@@ -75,7 +74,6 @@ func (m *idMap) addUser(igid string, fbid core.UserID) {
 	m.users[igid] = fbid
 }
 
-// get returns a thread's IDs.
 func (m *idMap) get(key core.ThreadID) (threadIDs, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -83,7 +81,6 @@ func (m *idMap) get(key core.ThreadID) (threadIDs, bool) {
 	return ids, ok
 }
 
-// key returns the key of the thread with a short ID.
 func (m *idMap) key(short string) (core.ThreadID, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -91,7 +88,6 @@ func (m *idMap) key(short string) (core.ThreadID, bool) {
 	return key, ok
 }
 
-// keyOfLong returns the key of the thread with a long ID.
 func (m *idMap) keyOfLong(long string) (core.ThreadID, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -99,7 +95,6 @@ func (m *idMap) keyOfLong(long string) (core.ThreadID, bool) {
 	return key, ok
 }
 
-// user returns the FBID of the user with an IGID.
 func (m *idMap) user(igid string) (core.UserID, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

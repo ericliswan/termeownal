@@ -62,7 +62,6 @@ func (r *recorder) sent() []tea.Msg {
 	return slices.Clone(r.msgs)
 }
 
-// sentOf returns the messages of type T among msgs.
 func sentOf[T any](msgs []tea.Msg) []T {
 	var out []T
 	for _, msg := range msgs {

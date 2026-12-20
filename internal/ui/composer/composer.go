@@ -34,7 +34,6 @@ import (
 // SubmitMsg carries the text the user sent.
 type SubmitMsg struct{ Text string }
 
-// maxSuggestions is how many emoji a shortcode suggests at most.
 const maxSuggestions = 5
 
 // Model wraps a textarea where Enter sends and Alt+Enter starts a new line.

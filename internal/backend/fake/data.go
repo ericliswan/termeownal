@@ -126,7 +126,6 @@ func (t *seedThread) view() core.Thread {
 	return v
 }
 
-// reactions are the emoji the canned threads react with.
 var reactions = []string{"❤️", "😂", "👍", "😮"}
 
 // seedData builds the canned threads. The same now gives the same data.
@@ -202,12 +201,10 @@ func seedData(now time.Time) []*seedThread {
 	return threads
 }
 
-// quote is how a reply quotes m.
 func quote(m core.Message) core.Quote {
 	return core.Quote{ID: m.ID, Sender: m.Sender, Text: m.Text, ContentType: m.ContentType}
 }
 
-// defaultTitle names an untitled thread after its members.
 func defaultTitle(members []core.User) string {
 	names := make([]string, len(members))
 	for i, u := range members {
