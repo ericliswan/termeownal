@@ -323,6 +323,32 @@ func TestStartDMWithSomeoneNew(t *testing.T) {
 	}
 }
 
+// After a restart, a new DM's cached thread with a failed first message
+// works without StartDM, as with Instagram.
+func TestNewDMAfterRestart(t *testing.T) {
+	b := newBackend(t, Options{})
+	id := core.ThreadID(strangers[1].ID)
+	if msgs, more, err := b.History(t.Context(), id, "", 20); err != nil || msgs != nil || more {
+		t.Fatalf("history: %v, %v, %v", msgs, more, err)
+	}
+	if err := b.Send(t.Context(), id, "hi", b.NewOTID(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if updated, ok := next(t, b).(core.ThreadUpdated); !ok || updated.Thread.ID != id || updated.Thread.Title != "Sam" {
+		t.Fatalf("before echo: %+v", updated)
+	}
+	if added, ok := next(t, b).(core.MessageAdded); !ok || added.Message.Thread != id {
+		t.Fatalf("echo = %+v", added)
+	}
+
+	if _, _, err := b.History(t.Context(), 999, "", 20); err == nil {
+		t.Error("history of a thread with no one")
+	}
+	if err := b.Send(t.Context(), 999, "hi", b.NewOTID(), ""); err == nil {
+		t.Error("sent to a thread with no one")
+	}
+}
+
 func TestSendReply(t *testing.T) {
 	b := newBackend(t, Options{})
 	_, threads, _ := b.Snapshot(t.Context())
