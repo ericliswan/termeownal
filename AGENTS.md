@@ -78,6 +78,7 @@ termeownal/
 │   │   │   ├── login.go          # login method choice, cookie login
 │   │   │   ├── password.go       # password login step machine
 │   │   │   ├── convert.go        # slidetypes → core
+│   │   │   ├── dm.go             # user search, new DMs
 │   │   │   ├── events.go         # ClientEvent / Delta → core.Event
 │   │   │   ├── ids.go            # ThreadKey ↔ short ID ↔ long ID
 │   │   │   └── testdata/         # scrubbed recorded payloads
@@ -127,7 +128,7 @@ ui (Bubble Tea) ◄── tea.Msg ── app (pump) ◄── core.Event ── 
 ### 5.1 Layers
 - **`core`** has no dependencies on other termeownal packages. It defines:
   - Types: `ThreadID` (= upstream `ThreadKey`, int64; short and long IDs never leave the adapter), `UserID` (= FBID), `MessageID`, `User`, `Thread`, `Message` (+ `SendState`), `Session` (= opaque `AuthData` + seq ID). `AuthData` redacts itself in `fmt` output.
-  - `Backend` interface: `Restore`, `Snapshot`, `History`, `NewOTID`, `Send`, `MarkRead`, `React` (a removal names the old emoji, as Instagram needs), `Edit`, `Unsend`, `Mute`, `Typing`, `Connect` (blocks; upstream reconnects on its own), `Events() <-chan Event`, `ExportAuth`, `Close`. The seq ID isn't part of `ExportAuth`: the pump saves it from `SeqAdvanced`. `Send` takes the ID of the message replied to, or `""`. Add methods only when a phase needs them (Phase 3: `SearchUsers`, `StartDM`, reactions, edits, unsends, mute).
+  - `Backend` interface: `Restore`, `Snapshot`, `History`, `NewOTID`, `Send`, `MarkRead`, `React` (a removal names the old emoji, as Instagram needs), `Edit`, `Unsend`, `Mute`, `SearchUsers`, `StartDM` (an empty thread until the first `Send` when there's none yet), `Typing`, `Connect` (blocks; upstream reconnects on its own), `Events() <-chan Event`, `ExportAuth`, `Close`. The seq ID isn't part of `ExportAuth`: the pump saves it from `SeqAdvanced`. `Send` takes the ID of the message replied to, or `""`. Add methods only when a phase needs them (Phase 3: `SearchUsers`, `StartDM`, reactions, edits, unsends, mute).
   - `Authenticator` interface for multi-step login: `Start`, then `Submit` each `LoginStep`'s fields until a step carries a `LoginResult`.
   - `Event` types (Phase 1): `StatusChanged`, `AuthFailed`, `ResyncNeeded`, `MessageAdded`, `ThreadRead`, `ThreadUpdated`, `SeqAdvanced`, `SessionChanged`. Phase 3 adds `ReadReceipt` (another member's; the viewer's own becomes `ThreadRead`) and `Typing` (another member's; the viewer's own, from another device, is dropped), then `MessageEdited`, `MessageUnsent`, `ReactionAdded`, `ReactionRemoved`, `ThreadRemoved`, `ThreadMuted`. Only `Snapshot` reports a thread's `Muted`: a `ThreadUpdated` keeps the known value and `ThreadMuted` changes it.
   - Sentinel errors for §6.6: `ErrSessionExpired`, `ErrRateLimited`, `ErrVerificationRequired`, `ErrConsentRequired`, `ErrAccountSuspended`.
@@ -280,7 +281,7 @@ Read upstream to learn; never copy `igconnector` wholesale and never import it.
 2. `SendMessage` with the **short ID** (the long ID also works; short matches upstream and the delta path).
 3. Reconcile when a `NewMessageEvent` arrives with matching `OfflineThreadingID`: replace with real ID, `send_state=sent`.
 4. Error or no echo 30 s after `Send` succeeds → `failed`; `r` in the messages pane retries the thread's failed messages with the **same OTIDs** (prevents duplicates). The UI sends one message at a time, in order. While running, the UI tracks send states; the cache keeps the local copy (written before `Send`), and the pump marks any still `sending` as `failed` at start.
-5. New DM: `FetchThreadID(ctx, userFBID)`; `ErrThreadNotFound` → empty chat with `GetUserForNewDM` info. The first send uses `RecipientIGIDs: []string{userFBID}` and no thread ID. Its echo arrives with a new short ID; call `FetchThreadID(ctx, userFBID)` again to store the IDs (key = `userFBID`).
+5. New DM (`StartDM`, with a user from `SearchUsers`): `FetchThreadID(ctx, userFBID)`, then `GetThread` for an existing thread; `ErrThreadNotFound` → an empty thread keyed by `userFBID`, named from the search result (no `GetUserForNewDM` call). Until a thread with that key is seen, `Send` uses `RecipientIGIDs: []string{userFBID}` and no thread ID, and other calls fail without a lookup. The echo arrives with a new short ID, which the delta handler looks up with `GetThread` like any other (key = `userFBID`), sending `ThreadUpdated` first.
 
 ### 7.4 Rendering
 - Phase 1: `TextBody`; otherwise `[ContentType]` (`IGDSnippet` is empty in history). Skip `REACTION_LOG_XMAT` entries; they aren't chat lines. Log every `ContentType` seen at `debug` to build the Phase 3 mapping.

@@ -57,6 +57,7 @@ type upstream interface {
 	GetCookies() *cookies.Cookies
 	GetThread(context.Context, *slidetypes.GetThreadInfoRequest) (*slidetypes.ThreadInfoResponse, error)
 	FetchThreadID(context.Context, int64) (*instameow.ThreadIGIDs, error)
+	SearchUsers(context.Context, string) (*slidetypes.SearchResponse, error)
 	PaginateMessages(context.Context, *slidetypes.PaginateMessagesRequest) (*slidetypes.PaginateMessagesResponse, error)
 	SendMessage(context.Context, *slidetypes.SendTextRequest) (*slidetypes.SendTextResponse, error)
 	MarkRead(context.Context, *slidetypes.MarkReadRequest) (*slidetypes.MarkReadResponse, error)
@@ -108,6 +109,8 @@ type Backend struct {
 	resync      bool
 	authErr     error
 	stopConnect context.CancelFunc
+	// newDMs holds the keys of threads StartDM found don't exist yet.
+	newDMs map[core.ThreadID]bool
 }
 
 var _ core.Backend = (*Backend)(nil)
@@ -127,6 +130,7 @@ func New(log zerolog.Logger, refreshEvery time.Duration) *Backend {
 		tick:   30 * time.Second,
 		ctx:    ctx,
 		cancel: cancel,
+		newDMs: make(map[core.ThreadID]bool),
 	}
 }
 
@@ -275,6 +279,9 @@ func (b *Backend) History(ctx context.Context, thread core.ThreadID, before core
 	if err != nil {
 		return nil, false, err
 	}
+	if b.isNewDM(thread) {
+		return nil, false, nil
+	}
 	ids, err := b.idsFor(ctx, client, thread)
 	if err != nil {
 		return nil, false, err
@@ -314,15 +321,22 @@ func (b *Backend) Send(ctx context.Context, thread core.ThreadID, text, otid str
 	if err != nil {
 		return err
 	}
-	ids, err := b.idsFor(ctx, client, thread)
-	if err != nil {
-		return err
-	}
 	req := &slidetypes.SendTextRequest{
-		IGThreadIGID:       &ids.short,
 		OfflineThreadingID: otid,
 		Text:               slidetypes.SensitiveString{Value: text},
 		SendAttribution:    new("igd_web_chat_tab:in_thread"),
+	}
+	if b.isNewDM(thread) {
+		// The first message creates the thread. RecipientIGIDs takes an
+		// FBID despite its name, and a 1:1's key is the other user's FBID.
+		// The echo's unknown short ID is looked up like any other.
+		req.RecipientIGIDs = []string{strconv.FormatInt(int64(thread), 10)}
+	} else {
+		ids, err := b.idsFor(ctx, client, thread)
+		if err != nil {
+			return err
+		}
+		req.IGThreadIGID = &ids.short
 	}
 	if replyTo != "" {
 		// Upstream sets only this field for a reply.
@@ -480,6 +494,9 @@ func (b *Backend) Typing(ctx context.Context, thread core.ThreadID, active bool)
 func (b *Backend) idsFor(ctx context.Context, client upstream, key core.ThreadID) (threadIDs, error) {
 	if ids, ok := b.ids.get(key); ok {
 		return ids, nil
+	}
+	if b.isNewDM(key) {
+		return threadIDs{}, fmt.Errorf("look up thread %d: %w", key, errNoThreadYet)
 	}
 	got, err := client.FetchThreadID(ctx, int64(key))
 	if err == nil {

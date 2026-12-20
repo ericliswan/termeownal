@@ -18,7 +18,9 @@ package fake
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -47,6 +49,14 @@ var people = []core.User{
 	{ID: 110, Username: "yuki.t", Name: "ゆき"},
 	{ID: 111, Username: "lucas.m", Name: "Lucas Martin"},
 	{ID: 112, Username: "hannah.k", Name: "Hannah Kim"},
+}
+
+// strangers are people the user has never messaged: SearchUsers finds them,
+// and StartDM gives an empty thread with them until the first message.
+var strangers = []core.User{
+	{ID: 201, Username: "olivia.green", Name: "Olivia Green"},
+	{ID: 202, Username: "sam.patel", Name: "Sam Patel"},
+	{ID: 203, Username: "priya.s.art", Name: "Priya S."},
 }
 
 // threadSpecs lists the canned threads, most recent first. A 1:1 thread's ID
@@ -104,6 +114,16 @@ var lines = []string{
 type seedThread struct {
 	core.Thread
 	history []core.Message
+}
+
+// view returns a copy of the thread as Snapshot shows it, with its newest
+// messages.
+func (t *seedThread) view() core.Thread {
+	v := t.Thread
+	v.Members = slices.Clone(t.Members)
+	v.ReadUpTo = maps.Clone(t.ReadUpTo)
+	v.Messages = slices.Clone(t.history[max(0, len(t.history)-snapshotMessages):])
+	return v
 }
 
 // reactions are the emoji the canned threads react with.
