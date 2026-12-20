@@ -17,6 +17,7 @@
 package instagram
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -216,5 +217,19 @@ func TestThreadLookupFails(t *testing.T) {
 	// Only Instagram saying there's no thread makes it a new DM.
 	if b.isNewDM(key) {
 		t.Error("dave is a new DM")
+	}
+
+	// It must not be a group either, which a cancelled lookup can't tell.
+	f.takeCalls()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := b.History(ctx, key, "", 20); err == nil {
+		t.Error("cancelled history: no error")
+	}
+	if calls, _ := f.takeCalls(); slices.Contains(calls, "GetThread 10000000000000009") {
+		t.Errorf("cancelled history: calls = %q", calls)
+	}
+	if b.isNewDM(key) {
+		t.Error("cancelled history: dave is a new DM")
 	}
 }

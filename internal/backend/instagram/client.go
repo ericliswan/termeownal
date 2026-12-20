@@ -507,7 +507,7 @@ func (b *Backend) idsFor(ctx context.Context, client upstream, key core.ThreadID
 	if ids, ok := b.ids.get(key); ok {
 		return ids, nil
 	}
-	if errors.Is(err, instameow.ErrThreadNotFound) {
+	if errors.Is(err, instameow.ErrThreadNotFound) && ctx.Err() == nil {
 		// No 1:1 thread with that key, and no group: a new DM that StartDM
 		// found before a restart, whose first message never went. A group
 		// whose GetThread failed is taken for one too, until a snapshot or a
