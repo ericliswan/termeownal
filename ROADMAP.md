@@ -565,7 +565,7 @@ Throwaway code in `spike/`. Goal: prove every core call works and learn the ID m
 - [x] Emoji shortcodes in the composer (`:heart:`, suggestions after `:he`), from a table generated from gemoji (MIT).
 - [x] Reactions shown + send with `e` (small emoji picker, searchable by shortcode).
 - [x] Edits and unsends shown; edit/unsend your own (`EditMessage`, `UnsendMessage`).
-- [ ] New DM with `SearchUsers` (`Ctrl+N`).
+- [x] New DM with `SearchUsers` (`Ctrl+N`) (#94).
 - [ ] Message requests folder: view + accept.
 - [x] Mute and unmute with `m`; muted threads dimmed and silent (#85).
 - [ ] Thread filter, group member list.

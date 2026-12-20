@@ -37,6 +37,7 @@ var helpKeys = [][2]string{
 	{"e", "react to the message"},
 	{"E / d", "edit / unsend your message"},
 	{"m", "in the thread list, mute or unmute the thread"},
+	{"Ctrl+N", "new message: search for someone"},
 	{"Esc", "cancel the reply or edit, or back to the thread list"},
 	{"?", "this help"},
 	{"Ctrl+C", "quit"},

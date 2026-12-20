@@ -84,6 +84,11 @@ type Actions interface {
 	// Notify shows a desktop notification; returns nil. app may leave body
 	// out (notify_preview).
 	Notify(title, body string) tea.Cmd
+	// SearchUsers finds people to message; returns a SearchMsg.
+	SearchUsers(query string) tea.Cmd
+	// StartDM gets the 1:1 thread with someone SearchUsers found, empty if
+	// they have never talked; returns a DMStartedMsg.
+	StartDM(with core.User) tea.Cmd
 }
 
 // SnapshotMsg carries the account and threads, each with its newest
@@ -109,6 +114,26 @@ type SentMsg struct {
 	Message core.Message
 	Err     error
 }
+
+// SearchMsg is the result of Actions.SearchUsers for Query.
+type SearchMsg struct {
+	Query string
+	Users []core.User
+	Err   error
+}
+
+// DMStartedMsg is the result of Actions.StartDM.
+type DMStartedMsg struct {
+	Thread core.Thread
+	Err    error
+}
+
+// searchDelay is how long the new message box waits after the last key
+// before it searches, so typing a name runs one search, not one per letter.
+const searchDelay = 300 * time.Millisecond
+
+// searchDueMsg fires searchDelay after query change number gen.
+type searchDueMsg struct{ gen int }
 
 // echoTimeoutMsg fires echoTimeout after the service accepted msg.
 type echoTimeoutMsg struct{ msg core.Message }
@@ -236,6 +261,13 @@ type Model struct {
 	// unsendTo is the message waiting for the user to confirm unsending it;
 	// its ID is empty for none.
 	unsendTo core.Message
+	// newDM is set while the new message box is open; searchGen numbers
+	// its query's changes. opening names the person whose thread StartDM is
+	// getting, "" for none.
+	newDM     bool
+	search    overlay.Search
+	searchGen int
+	opening   string
 }
 
 // New returns the UI. now is the clock used to label times.
@@ -366,6 +398,26 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case muteFailedMsg:
 		m.setMuted(msg.thread, msg.prev)
 		return m.fail(msg.err), nil
+	case searchDueMsg:
+		if m.newDM && msg.gen == m.searchGen {
+			return m, m.act.SearchUsers(m.search.Query())
+		}
+	case SearchMsg:
+		found := make([]core.User, len(msg.Users))
+		for i, u := range msg.Users {
+			found[i] = cleanUser(u)
+		}
+		var errText string
+		if msg.Err != nil {
+			errText = errorText(msg.Err)
+		}
+		m.search = m.search.SetResults(msg.Query, found, errText)
+	case DMStartedMsg:
+		m.opening = ""
+		if msg.Err != nil {
+			return m.fail(msg.Err), nil
+		}
+		return m, m.openDM(msg.Thread)
 
 	case core.StatusChanged:
 		m.status = msg.Status
@@ -456,6 +508,14 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) paste(p tea.PasteMsg) (tea.Model, tea.Cmd) {
 	m.errText = ""
 	m.unsendTo = core.Message{}
+	if m.newDM {
+		var res overlay.SearchResult
+		m.search, res = m.search.Paste(p.Content)
+		if res == overlay.SearchChanged {
+			return m, m.searchSoon()
+		}
+		return m, nil
+	}
 	if m.help || m.reactTo.ID != "" || m.focus != paneComposer {
 		return m, nil
 	}
@@ -476,6 +536,9 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.help = false
 		}
 		return m, nil
+	}
+	if m.newDM {
+		return m.searchKey(k)
 	}
 	if m.reactTo.ID != "" {
 		p, picked, done := m.picker.Update(k)
@@ -501,6 +564,9 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case m.focus == paneComposer && m.composer.Suggesting() && (s == "tab" || s == "esc"):
 		// Picks or closes an emoji suggestion; handled below.
+	case s == "ctrl+n":
+		m.newDM, m.search = true, overlay.Search{}
+		return m, nil
 	case s == "tab" || s == "shift+tab":
 		order := []pane{paneThreads, paneChat}
 		if open {
@@ -571,6 +637,53 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.compose(k)
 	}
 	return m, cmd
+}
+
+// searchKey handles a key in the new message box.
+func (m Model) searchKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	var res overlay.SearchResult
+	m.search, res = m.search.Update(k)
+	switch res {
+	case overlay.SearchChanged:
+		return m, m.searchSoon()
+	case overlay.SearchPicked:
+		u, _ := m.search.Picked()
+		m.newDM = false
+		m.opening = cmp.Or(u.Name, u.Username)
+		return m, m.act.StartDM(u)
+	case overlay.SearchClosed:
+		m.newDM = false
+	}
+	return m, nil
+}
+
+// searchSoon searches for the new message box's query searchDelay from now,
+// unless it changes again first.
+func (m *Model) searchSoon() tea.Cmd {
+	m.searchGen++
+	if m.search.Query() == "" {
+		return nil
+	}
+	gen := m.searchGen
+	return m.tick(searchDelay, func(time.Time) tea.Msg { return searchDueMsg{gen} })
+}
+
+// openDM shows a thread StartDM returned and moves to the composer. A new
+// DM's empty thread lives only here until its first message's echo brings
+// the real one.
+func (m *Model) openDM(t core.Thread) tea.Cmd {
+	if st, ok := m.threads[t.ID]; ok {
+		t.Muted = st.Muted // only a snapshot or ThreadMuted changes it
+	}
+	m.upsert(t)
+	m.refresh()
+	m.list.Select(t.ID)
+	var stop tea.Cmd
+	if cur, _ := m.chat.Thread(); cur != t.ID {
+		m.setReply(core.Quote{})
+		stop = m.stopTyping()
+	}
+	return tea.Batch(stop, m.open(t.ID), m.setFocus(paneComposer))
 }
 
 // compose passes a key or a paste to the composer, then fits the layout to
@@ -876,12 +989,16 @@ func (m *Model) setState(msg core.Message, state core.SendState) bool {
 }
 
 func (m Model) fail(err error) Model {
-	if errors.Is(err, core.ErrRateLimited) {
-		m.errText = "Instagram is rate-limiting this account; wait a while before retrying."
-	} else {
-		m.errText = clean(err.Error())
-	}
+	m.errText = errorText(err)
 	return m
+}
+
+// errorText is how err is shown to the user.
+func errorText(err error) string {
+	if errors.Is(err, core.ErrRateLimited) {
+		return "Instagram is rate-limiting this account; wait a while before retrying."
+	}
+	return clean(err.Error())
 }
 
 // upsert stores a thread's details, merging any messages it carries.
@@ -1089,6 +1206,9 @@ func (m Model) render() string {
 	if m.reactTo.ID != "" {
 		body = overlay.Center(body, m.picker.View(), m.width, h)
 	}
+	if m.newDM {
+		body = overlay.Center(body, m.search.View(), m.width, h)
+	}
 	return body + "\n" + m.statusBar()
 }
 
@@ -1108,6 +1228,8 @@ func (m Model) statusBar() string {
 		left += "  " + lipgloss.NewStyle().Foreground(theme.Warn).Render("Unsend this message for everyone? y/n")
 	} else if m.errText != "" {
 		left += "  " + lipgloss.NewStyle().Foreground(theme.Error).Render("! "+m.errText)
+	} else if m.opening != "" {
+		left += "  " + theme.Dim.Render("opening "+m.opening+"…")
 	}
 	right := theme.Dim.Render("? help · ctrl+c quit")
 	left = ansi.Truncate(left, max(m.width-lipgloss.Width(right)-1, 0), "…")

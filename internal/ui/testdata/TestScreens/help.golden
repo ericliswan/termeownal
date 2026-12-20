@@ -16,14 +16,14 @@
 ┃           ┃  e                 react to the message                                  ┃           │
 ┃    Dan    ┃  E / d             edit / unsend your message                            ┃           │
 ┃    You: br┃  m                 in the thread list, mute or unmute the thread         ┃           │
-┃           ┃  Esc               cancel the reply or edit, or back to the thread list  ┃           │
-┃    Film So┃  ?                 this help                                             ┃           │
-┃    ok     ┃  Ctrl+C            quit                                                  ┃           │
-┃           ┃                                                                          ┃           │
-┃    ゆき   ┃  Esc or ? to close                                                       ┃           │
-┃    You: sl┃                                                                          ┃───────────╯
-┃           ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛───────────╮
-┃    Lucas                   Sun┃│> Message…                                                       │
+┃           ┃  Ctrl+N            new message: search for someone                       ┃           │
+┃    Film So┃  Esc               cancel the reply or edit, or back to the thread list  ┃           │
+┃    ok     ┃  ?                 this help                                             ┃           │
+┃           ┃  Ctrl+C            quit                                                  ┃           │
+┃    ゆき   ┃                                                                          ┃           │
+┃    You: sl┃  Esc or ? to close                                                       ┃───────────╯
+┃           ┃                                                                          ┃───────────╮
+┃    Lucas  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛           │
 ┃    You: hey!                  ┃│>                                                                │
 ┃                               ┃│>                                                                │
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛╰─────────────────────────────────────────────────────────────────╯

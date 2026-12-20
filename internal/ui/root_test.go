@@ -60,6 +60,9 @@ type backendActions struct {
 	read      []core.Message
 	typing    []core.Typing
 	notified  []string // "title: body" per Notify call
+	searches  []string // the query of each SearchUsers call
+	// searchErr and startErr, while set, fail SearchUsers and StartDM.
+	searchErr, startErr error
 }
 
 func (a *backendActions) History(thread core.ThreadID, before core.MessageID, n int) tea.Cmd {
@@ -130,6 +133,27 @@ func (a *backendActions) Notify(title, body string) tea.Cmd {
 	return func() tea.Msg {
 		a.notified = append(a.notified, title+": "+body)
 		return nil
+	}
+}
+
+func (a *backendActions) SearchUsers(query string) tea.Cmd {
+	return func() tea.Msg {
+		a.searches = append(a.searches, query)
+		if a.searchErr != nil {
+			return SearchMsg{Query: query, Err: a.searchErr}
+		}
+		users, err := a.b.SearchUsers(context.Background(), query)
+		return SearchMsg{Query: query, Users: users, Err: err}
+	}
+}
+
+func (a *backendActions) StartDM(with core.User) tea.Cmd {
+	return func() tea.Msg {
+		if a.startErr != nil {
+			return DMStartedMsg{Err: a.startErr}
+		}
+		t, err := a.b.StartDM(context.Background(), with)
+		return DMStartedMsg{Thread: t, Err: err}
 	}
 }
 
@@ -229,6 +253,9 @@ func (h *harness) press(keys ...string) {
 		"shift+tab": {Code: tea.KeyTab, Mod: tea.ModShift},
 		"pgup":      {Code: tea.KeyPgUp},
 		"backspace": {Code: tea.KeyBackspace},
+		"up":        {Code: tea.KeyUp},
+		"down":      {Code: tea.KeyDown},
+		"ctrl+n":    {Code: 'n', Mod: tea.ModCtrl},
 	}
 	for _, k := range keys {
 		if msg, ok := special[k]; ok {
@@ -336,6 +363,13 @@ func TestScreens(t *testing.T) {
 	t.Run("help", func(t *testing.T) {
 		h := newHarness(t, 100, 30)
 		h.press("?")
+		golden.RequireEqual(t, h.screen())
+	})
+	t.Run("new message", func(t *testing.T) {
+		h := newHarness(t, 100, 30)
+		h.press("ctrl+n", "priya")
+		h.expire()
+		h.press("down")
 		golden.RequireEqual(t, h.screen())
 	})
 	t.Run("too small", func(t *testing.T) {
@@ -1194,5 +1228,139 @@ func TestPasteOutsideComposerIgnored(t *testing.T) {
 	h.do(tea.PasteMsg{Content: "nope"})
 	if got := h.m.composer.Value(); got != "" {
 		t.Fatalf("composer = %q after a paste in the messages pane, want empty", got)
+	}
+}
+
+// searchFor opens the new message box and searches for query.
+func (h *harness) searchFor(query string) {
+	h.t.Helper()
+	h.press("ctrl+n", query)
+	h.expire() // the search runs once typing pauses
+}
+
+func TestNewDMSearchesOncePerPause(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.press("ctrl+n", "pri")
+	if len(h.act.searches) != 0 {
+		t.Fatalf("searched while typing: %q", h.act.searches)
+	}
+	h.expire()
+	if !slices.Equal(h.act.searches, []string{"pri"}) {
+		t.Fatalf("searches = %q, want one for the whole query", h.act.searches)
+	}
+	if s := h.screen(); !strings.Contains(s, "Priya Sharma @priya.sharma") || !strings.Contains(s, "Priya S. @priya.s.art") {
+		t.Fatalf("results missing:\n%s", s)
+	}
+
+	// Clearing the query doesn't search.
+	h.press("backspace", "backspace", "backspace")
+	h.expire()
+	if len(h.act.searches) != 1 {
+		t.Errorf("searches = %q", h.act.searches)
+	}
+	if !strings.Contains(h.screen(), "type a name or username") {
+		t.Errorf("no prompt for an empty query:\n%s", h.screen())
+	}
+}
+
+func TestNewDMIgnoresStaleResults(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.press("ctrl+n", "pri")
+	h.press("x") // before the search for "pri" answers
+	h.do(SearchMsg{Query: "pri", Users: []core.User{{ID: 101, Username: "priya.sharma", Name: "Priya Sharma"}}})
+	if s := h.screen(); strings.Contains(s, "@priya.sharma") || !strings.Contains(s, "searching…") {
+		t.Fatalf("stale results shown:\n%s", s)
+	}
+	h.press("enter") // nothing to pick yet
+	if !h.m.newDM {
+		t.Fatal("box closed with nothing picked")
+	}
+	h.expire()
+	if !strings.Contains(h.screen(), "no one found") {
+		t.Errorf("no empty result:\n%s", h.screen())
+	}
+}
+
+func TestNewDMOpensAnExistingThread(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.searchFor("priya")
+	h.press("enter")
+	if h.m.newDM {
+		t.Fatal("box still open")
+	}
+	id, ok := h.m.chat.Thread()
+	if !ok || id != 101 || h.m.focus != paneComposer {
+		t.Fatalf("open thread %d (%v), focus %d", id, ok, h.m.focus)
+	}
+	if sel, _ := h.m.list.Selected(); sel != 101 {
+		t.Errorf("list cursor on %d", sel)
+	}
+	if len(h.m.threads[101].Messages) == 0 {
+		t.Error("no messages")
+	}
+}
+
+func TestNewDMWithSomeoneNew(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.searchFor("olivia")
+	h.press("enter")
+	id, ok := h.m.chat.Thread()
+	if !ok || id != 201 || h.m.focus != paneComposer {
+		t.Fatalf("open thread %d (%v), focus %d", id, ok, h.m.focus)
+	}
+	if s := h.screen(); !strings.Contains(s, "Olivia") {
+		t.Fatalf("new DM not shown:\n%s", s)
+	}
+
+	h.press("hi there", "enter")
+	h.wantOne("hi there", core.Sending)
+	h.do(h.nextEvent()) // the new thread
+	h.do(h.nextEvent()) // the echo
+	h.wantOne("hi there", core.Sent)
+	if st := h.m.threads[201]; st.LastActivity.IsZero() {
+		t.Error("thread has no activity after its first message")
+	}
+	if sel, _ := h.m.list.Selected(); sel != 201 {
+		t.Errorf("list cursor on %d", sel)
+	}
+}
+
+func TestNewDMKeys(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.press("ctrl+n", "?") // typed, not help
+	if h.m.help || h.m.search.Query() != "?" {
+		t.Fatalf("help %v, query %q", h.m.help, h.m.search.Query())
+	}
+	h.press("esc")
+	if h.m.newDM {
+		t.Fatal("Esc didn't close the box")
+	}
+	h.press("?", "ctrl+n") // no box over the help
+	if h.m.newDM {
+		t.Error("box opened over the help")
+	}
+	h.press("esc", "ctrl+n")
+	h.do(tea.PasteMsg{Content: "pri\nya"})
+	if h.m.search.Query() != "pri ya" {
+		t.Errorf("pasted query = %q", h.m.search.Query())
+	}
+}
+
+func TestNewDMErrors(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.act.searchErr = fmt.Errorf("search: %w", core.ErrRateLimited)
+	h.searchFor("pri")
+	if !strings.Contains(h.screen(), "rate-limiting") {
+		t.Errorf("search error not shown:\n%s", h.screen())
+	}
+
+	h.act.searchErr = nil
+	h.act.startErr = errors.New("open chat: fake failure")
+	h.press("esc")
+	h.searchFor("olivia")
+	before, _ := h.m.chat.Thread()
+	h.press("enter")
+	if after, _ := h.m.chat.Thread(); after != before || !strings.Contains(h.screen(), "fake failure") {
+		t.Errorf("open thread %d → %d, screen:\n%s", before, after, h.screen())
 	}
 }
