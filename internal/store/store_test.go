@@ -692,6 +692,45 @@ func TestSendReconcile(t *testing.T) {
 	})
 }
 
+// A new DM's thread exists only on this side until its first message's
+// echo, so it's cached with that message: a failed one survives a restart.
+func TestAddFirstMessage(t *testing.T) {
+	fromSearch := core.Thread{ID: dm, Title: "Ana from search", Members: []core.User{ana}}
+	t.Run("new thread", func(t *testing.T) {
+		s := newStore(t)
+		ctx := t.Context()
+		must(t, s.AddFirstMessage(ctx, fromSearch, local("o1", 2)))
+		must(t, s.FailUnsent(ctx)) // the send failed and the app quit
+		got := thread(t, s, dm)
+		if got.Title != fromSearch.Title || !slices.Equal(got.Members, fromSearch.Members) || !got.LastActivity.Equal(at(2)) || got.Unread {
+			t.Errorf("thread = %+v", got)
+		}
+		msgs := history(t, s, dm)
+		wantIDs(t, msgs, "local:o1")
+		if len(msgs) == 1 && msgs[0].State != core.SendFailed {
+			t.Errorf("state = %v, want SendFailed", msgs[0].State)
+		}
+
+		// The retry's echo brings the real thread first.
+		must(t, s.AddMessage(ctx, local("o1", 2)))
+		must(t, s.UpdateThread(ctx, core.Thread{ID: dm, Title: "Ana", Members: []core.User{ana}, LastActivity: at(3)}))
+		must(t, s.AddMessage(ctx, echo("m1", "o1", 3)))
+		wantIDs(t, history(t, s, dm), "m1")
+		if got := thread(t, s, dm); got.Title != "Ana" || !got.LastActivity.Equal(at(3)) {
+			t.Errorf("after echo: thread = %+v", got)
+		}
+	})
+	t.Run("thread cached meanwhile", func(t *testing.T) {
+		// Ana wrote first, after the user opened the new DM.
+		s := withDM(t, msg("a1", dm, anaID, 1))
+		must(t, s.AddFirstMessage(t.Context(), fromSearch, local("o1", 2)))
+		if got := thread(t, s, dm); got.Title != "Ana" || !got.LastActivity.Equal(at(2)) {
+			t.Errorf("thread = %+v, want it unchanged but for the message's time", got)
+		}
+		wantIDs(t, history(t, s, dm), "a1", "local:o1")
+	})
+}
+
 func TestHistoryPaging(t *testing.T) {
 	ctx := t.Context()
 	s := withDM(t, msg("m5", dm, anaID, 5), msg("m6", dm, meID, 6), msg("m7", dm, anaID, 7),
