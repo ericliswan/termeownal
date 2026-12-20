@@ -156,5 +156,5 @@ func (s Search) View() string {
 		}
 	}
 	b.WriteString("\n" + theme.Dim.Render("↑↓ choose · Enter open · Esc cancel"))
-	return theme.FocusedPane.Width(searchWidth + 6).Padding(1, 2).Render(b.String())
+	return theme.FocusedPane.Width(searchWidth+6).Padding(1, 2).Render(b.String())
 }
