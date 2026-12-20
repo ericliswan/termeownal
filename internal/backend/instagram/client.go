@@ -108,7 +108,7 @@ type Backend struct {
 	resync      bool
 	authErr     error
 	stopConnect context.CancelFunc
-	// newDMs holds the keys of threads StartDM found don't exist yet.
+	// newDMs holds the keys of 1:1 threads Instagram said don't exist yet.
 	newDMs map[core.ThreadID]bool
 }
 
@@ -278,10 +278,10 @@ func (b *Backend) History(ctx context.Context, thread core.ThreadID, before core
 	if err != nil {
 		return nil, false, err
 	}
-	if b.isNewDM(thread) {
+	ids, err := b.idsFor(ctx, client, thread)
+	if errors.Is(err, errNoThreadYet) {
 		return nil, false, nil
 	}
-	ids, err := b.idsFor(ctx, client, thread)
 	if err != nil {
 		return nil, false, err
 	}
@@ -325,16 +325,15 @@ func (b *Backend) Send(ctx context.Context, thread core.ThreadID, text, otid str
 		Text:               slidetypes.SensitiveString{Value: text},
 		SendAttribution:    new("igd_web_chat_tab:in_thread"),
 	}
-	if b.isNewDM(thread) {
+	switch ids, err := b.idsFor(ctx, client, thread); {
+	case errors.Is(err, errNoThreadYet):
 		// The first message creates the thread. RecipientIGIDs takes an
 		// FBID despite its name, and a 1:1's key is the other user's FBID.
 		// The echo's unknown short ID is looked up like any other.
 		req.RecipientIGIDs = []string{strconv.FormatInt(int64(thread), 10)}
-	} else {
-		ids, err := b.idsFor(ctx, client, thread)
-		if err != nil {
-			return err
-		}
+	case err != nil:
+		return err
+	default:
 		req.IGThreadIGID = &ids.short
 	}
 	if replyTo != "" {
@@ -507,6 +506,14 @@ func (b *Backend) idsFor(ctx context.Context, client upstream, key core.ThreadID
 	}
 	if ids, ok := b.ids.get(key); ok {
 		return ids, nil
+	}
+	if errors.Is(err, instameow.ErrThreadNotFound) {
+		// No 1:1 thread with that key, and no group: a new DM that StartDM
+		// found before a restart, whose first message never went. A group
+		// whose GetThread failed is taken for one too, until a snapshot or a
+		// delta brings its IDs.
+		b.markNewDM(key)
+		return threadIDs{}, fmt.Errorf("look up thread %d: %w", key, errNoThreadYet)
 	}
 	if err == nil {
 		err = errors.New("no thread IDs from Instagram")

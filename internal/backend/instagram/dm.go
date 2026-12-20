@@ -70,9 +70,7 @@ func (b *Backend) StartDM(ctx context.Context, with core.User) (core.Thread, err
 	key := core.ThreadID(with.ID)
 	got, err := client.FetchThreadID(ctx, int64(with.ID))
 	if errors.Is(err, instameow.ErrThreadNotFound) {
-		b.mu.Lock()
-		b.newDMs[key] = true
-		b.mu.Unlock()
+		b.markNewDM(key)
 		return core.Thread{ID: key, Title: cmp.Or(with.Name, with.Username), Members: []core.User{with}}, nil
 	}
 	if err != nil {
@@ -89,8 +87,16 @@ func (b *Backend) StartDM(ctx context.Context, with core.User) (core.Thread, err
 	return convertThread(t, core.UserID(client.GetOwnFBID()), b.log), nil
 }
 
+// markNewDM records that Instagram has no thread with key, a 1:1's key,
+// until its first message.
+func (b *Backend) markNewDM(key core.ThreadID) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.newDMs[key] = true
+}
+
 // isNewDM reports whether key is a new DM that Instagram has no thread for
-// yet: StartDM said so and no thread with that key has been seen since.
+// yet: a lookup said so and no thread with that key has been seen since.
 func (b *Backend) isNewDM(key core.ThreadID) bool {
 	if _, ok := b.ids.get(key); ok {
 		return false
