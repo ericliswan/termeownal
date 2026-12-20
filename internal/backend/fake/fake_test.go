@@ -240,6 +240,89 @@ func TestSendEchoesOnce(t *testing.T) {
 	}
 }
 
+func TestSearchUsers(t *testing.T) {
+	b := newBackend(t, Options{})
+	for _, tc := range []struct {
+		query string
+		want  []core.UserID
+	}{
+		{query: "priya", want: []core.UserID{101, 203}},
+		{query: " PRIYA ", want: []core.UserID{101, 203}},
+		{query: "olivia", want: []core.UserID{201}},
+		{query: "ゆき", want: []core.UserID{110}},
+		{query: "a", want: []core.UserID{101, 102, 103, 105, 106, 108, 109, 111, 112, 201}}, // at most 10
+		{query: "nobody"},
+		{query: " "},
+	} {
+		got, err := b.SearchUsers(t.Context(), tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]core.UserID, len(got))
+		for i, u := range got {
+			ids[i] = u.ID
+		}
+		if !slices.Equal(ids, tc.want) {
+			t.Errorf("%q: found %v, want %v", tc.query, ids, tc.want)
+		}
+	}
+}
+
+func TestStartDMWithAnExistingThread(t *testing.T) {
+	b := newBackend(t, Options{})
+	_, threads, _ := b.Snapshot(t.Context())
+	got, err := b.StartDM(t.Context(), people[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, threads[0]) {
+		t.Errorf("thread:\n got %+v\nwant %+v", got, threads[0])
+	}
+}
+
+func TestStartDMWithSomeoneNew(t *testing.T) {
+	b := newBackend(t, Options{})
+	olivia := strangers[0]
+	th, err := b.StartDM(t.Context(), olivia)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := core.Thread{ID: core.ThreadID(olivia.ID), Title: "Olivia", Members: []core.User{olivia}}
+	if !reflect.DeepEqual(th, want) {
+		t.Fatalf("thread = %+v, want %+v", th, want)
+	}
+	if _, threads, _ := b.Snapshot(t.Context()); slices.ContainsFunc(threads, func(t core.Thread) bool { return t.ID == th.ID }) {
+		t.Fatal("new DM exists before its first message")
+	}
+	if msgs, more, err := b.History(t.Context(), th.ID, "", 20); err != nil || msgs != nil || more {
+		t.Fatalf("history: %v, %v, %v", msgs, more, err)
+	}
+
+	otid := b.NewOTID()
+	for range 2 { // a retry
+		if err := b.Send(t.Context(), th.ID, "hi", otid, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	updated, ok := next(t, b).(core.ThreadUpdated)
+	if !ok || updated.Thread.ID != th.ID || updated.Thread.Title != "Olivia" || len(updated.Thread.Messages) != 1 {
+		t.Fatalf("before echo: %+v", updated)
+	}
+	if added, ok := next(t, b).(core.MessageAdded); !ok || added.Message.OTID != otid || added.Message.Thread != th.ID {
+		t.Fatalf("echo = %+v", added)
+	}
+	if _, ok := next(t, b).(core.SeqAdvanced); !ok {
+		t.Fatal("no SeqAdvanced after the echo")
+	}
+	if _, threads, _ := b.Snapshot(t.Context()); threads[0].ID != th.ID {
+		t.Errorf("newest thread is %d, want the new DM", threads[0].ID)
+	}
+
+	if _, err := b.StartDM(t.Context(), core.User{ID: 999, Name: "Nobody"}); err == nil {
+		t.Error("DM with an unknown user started")
+	}
+}
+
 func TestSendReply(t *testing.T) {
 	b := newBackend(t, Options{})
 	_, threads, _ := b.Snapshot(t.Context())

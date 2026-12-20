@@ -22,7 +22,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -75,10 +74,13 @@ type Backend struct {
 	emitMu sync.Mutex
 	seq    int64
 
-	mu       sync.Mutex
-	closed   bool
-	auth     core.AuthData // nil until Restore
-	threads  []*seedThread
+	mu      sync.Mutex
+	closed  bool
+	auth    core.AuthData // nil until Restore
+	threads []*seedThread
+	// newDMs holds the people StartDM gave an empty thread with, by thread
+	// ID, until the first Send creates it.
+	newDMs   map[core.ThreadID]core.User
 	sentOTID map[string]bool
 	nextOTID int64
 	nextMID  int64
@@ -99,6 +101,7 @@ func New(opts Options) *Backend {
 		ctx:      ctx,
 		cancel:   cancel,
 		threads:  seedData(opts.Now()),
+		newDMs:   make(map[core.ThreadID]core.User),
 		sentOTID: make(map[string]bool),
 		rng:      rand.New(rand.NewPCG(3, 4)),
 	}
@@ -128,10 +131,7 @@ func (b *Backend) Snapshot(context.Context) (core.User, []core.Thread, error) {
 	}
 	threads := make([]core.Thread, len(b.threads))
 	for i, t := range b.threads {
-		threads[i] = t.Thread
-		threads[i].Members = slices.Clone(t.Members)
-		threads[i].ReadUpTo = maps.Clone(t.ReadUpTo)
-		threads[i].Messages = slices.Clone(t.history[max(0, len(t.history)-snapshotMessages):])
+		threads[i] = t.view()
 	}
 	slices.SortStableFunc(threads, func(a, b core.Thread) int { return b.LastActivity.Compare(a.LastActivity) })
 	return me, threads, nil
@@ -142,6 +142,9 @@ func (b *Backend) History(_ context.Context, thread core.ThreadID, before core.M
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t, err := b.threadLocked(thread)
+	if _, ok := b.newDMs[thread]; ok && err != nil && b.readyLocked() == nil {
+		return nil, false, nil // a new DM has no messages yet
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -173,6 +176,14 @@ func (b *Backend) Send(_ context.Context, thread core.ThreadID, text, otid strin
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	t, err := b.threadLocked(thread)
+	created := false
+	if u, ok := b.newDMs[thread]; ok && err != nil && b.readyLocked() == nil {
+		// The first message creates the thread, as on Instagram.
+		t = &seedThread{Thread: core.Thread{ID: thread, Title: defaultTitle([]core.User{u}), Members: []core.User{u}, ReadUpTo: map[core.UserID]time.Time{}}}
+		b.threads = append(b.threads, t)
+		delete(b.newDMs, thread)
+		created, err = true, nil
+	}
 	if err != nil {
 		return err
 	}
@@ -194,7 +205,16 @@ func (b *Backend) Send(_ context.Context, thread core.ThreadID, text, otid strin
 			return
 		}
 		echo, err := b.addMessage(m)
-		if err != nil || b.emitDelta(b.ctx, core.MessageAdded{Message: echo}) != nil ||
+		if err != nil {
+			return
+		}
+		evs := []core.Event{core.MessageAdded{Message: echo}}
+		if created {
+			// Like the Instagram backend, which looks up a thread it hasn't
+			// seen before applying the echo.
+			evs = slices.Insert(evs, 0, core.Event(core.ThreadUpdated{Thread: b.view(thread)}))
+		}
+		if b.emitDelta(b.ctx, evs...) != nil ||
 			b.opts.ReadAfter <= 0 || !b.sleep(b.opts.ReadAfter) {
 			return
 		}
@@ -417,6 +437,61 @@ func (b *Backend) Close() {
 	close(b.events)
 }
 
+// searchLimit is the most people SearchUsers returns.
+const searchLimit = 10
+
+// SearchUsers finds people whose username or name contains query, ignoring
+// case: those the user has threads with, then strangers.
+func (b *Backend) SearchUsers(_ context.Context, query string) ([]core.User, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.readyLocked(); err != nil {
+		return nil, err
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil, nil
+	}
+	var found []core.User
+	for _, u := range slices.Concat(people, strangers) {
+		if strings.Contains(strings.ToLower(u.Username), q) || strings.Contains(strings.ToLower(u.Name), q) {
+			found = append(found, u)
+		}
+	}
+	return found[:min(len(found), searchLimit)], nil
+}
+
+// StartDM returns the 1:1 thread with someone, or an empty one if they have
+// never talked.
+func (b *Backend) StartDM(_ context.Context, with core.User) (core.Thread, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	id := core.ThreadID(with.ID)
+	if t, err := b.threadLocked(id); err == nil {
+		return t.view(), nil
+	} else if rerr := b.readyLocked(); rerr != nil {
+		return core.Thread{}, rerr
+	}
+	if !slices.ContainsFunc(slices.Concat(people, strangers), func(u core.User) bool { return u.ID == with.ID }) {
+		return core.Thread{}, fmt.Errorf("fake: start DM: unknown user %d", with.ID)
+	}
+	b.newDMs[id] = with
+	return core.Thread{ID: id, Title: defaultTitle([]core.User{with}), Members: []core.User{with}}, nil
+}
+
+// view returns a copy of a thread as Snapshot shows it, or the zero Thread
+// if there is no such thread.
+func (b *Backend) view(id core.ThreadID) core.Thread {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, t := range b.threads {
+		if t.ID == id {
+			return t.view()
+		}
+	}
+	return core.Thread{}
+}
+
 // readyLocked reports why the backend can't be used, if it can't.
 func (b *Backend) readyLocked() error {
 	switch {
@@ -484,13 +559,15 @@ func (b *Backend) addMessage(m core.Message) (core.Message, error) {
 	return m, nil
 }
 
-// emitDelta sends ev followed by its SeqAdvanced, as upstream does for a
+// emitDelta sends evs followed by their SeqAdvanced, as upstream does for a
 // one-delta batch.
-func (b *Backend) emitDelta(ctx context.Context, ev core.Event) error {
+func (b *Backend) emitDelta(ctx context.Context, evs ...core.Event) error {
 	b.emitMu.Lock()
 	defer b.emitMu.Unlock()
-	if err := b.sendLocked(ctx, ev); err != nil {
-		return err
+	for _, ev := range evs {
+		if err := b.sendLocked(ctx, ev); err != nil {
+			return err
+		}
 	}
 	b.seq++
 	return b.sendLocked(ctx, core.SeqAdvanced{SeqID: b.seq, At: b.opts.Now()})

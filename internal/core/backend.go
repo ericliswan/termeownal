@@ -63,6 +63,16 @@ type Backend interface {
 	// with muted false turns them on. It may arrive back as a ThreadMuted.
 	Mute(ctx context.Context, thread ThreadID, muted bool) error
 
+	// SearchUsers finds people the user can message, best matches first.
+	SearchUsers(ctx context.Context, query string) ([]User, error)
+
+	// StartDM returns the 1:1 thread with someone SearchUsers found, with
+	// its newest messages if the backend returns them. If they have never
+	// talked, it returns an empty thread that exists only on this side:
+	// History finds no messages in it, and the service creates it on the
+	// first Send, whose echo arrives after a ThreadUpdated for it.
+	StartDM(ctx context.Context, with User) (Thread, error)
+
 	// Typing tells thread's members whether the user is typing. Without a
 	// stop, they stop seeing it a few seconds after the last start.
 	Typing(ctx context.Context, thread ThreadID, active bool) error

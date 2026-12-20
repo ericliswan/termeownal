@@ -60,6 +60,7 @@ type fakeUpstream struct {
 	threads map[string]*slidetypes.ThreadInfo      // GetThread, by short ID
 	ids     map[int64]*instameow.ThreadIGIDs       // FetchThreadID
 	pages   []*slidetypes.PaginateMessagesResponse // PaginateMessages, in turn; the last repeats
+	found   []*slidetypes.SearchResult             // SearchUsers
 	connect func(context.Context)                  // Connect's body; by default it waits for ctx
 
 	mu       sync.Mutex
@@ -162,6 +163,15 @@ func (f *fakeUpstream) FetchThreadID(_ context.Context, key int64) (*instameow.T
 		return ids, nil
 	}
 	return nil, instameow.ErrThreadNotFound
+}
+
+func (f *fakeUpstream) SearchUsers(_ context.Context, query string) (*slidetypes.SearchResponse, error) {
+	if err := f.call("SearchUsers "+query, nil); err != nil {
+		return nil, err
+	}
+	var resp slidetypes.SearchResponse
+	resp.Data.Results = f.found
+	return &resp, nil
 }
 
 func (f *fakeUpstream) PaginateMessages(_ context.Context, req *slidetypes.PaginateMessagesRequest) (*slidetypes.PaginateMessagesResponse, error) {

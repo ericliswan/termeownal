@@ -98,7 +98,7 @@ This was verified with a user who shares a group with the test account.
 4. Deltas: `Create1To1Thread` (ignored, no IDs), then `UserReachabilityStatus` (ignored), then `NewMessage` with a **short ID we haven't seen before**.
 5. `FetchThreadID(<fbid>)` now returns the long ID and that short ID. The key is `<fbid>`.
 
-For a new DM, call `FetchThreadID(<fbid>)` after the first send to learn the thread's IDs. For any other delta with an unknown short ID, call `GetThread(short)` before applying it (AGENTS §6.3).
+For any delta with an unknown short ID, call `GetThread(short)` before applying it (AGENTS §6.3). termeownal does that for a new DM's echo too, so it doesn't call `FetchThreadID(<fbid>)` again; the thread's `ThreadKey` should be `<fbid>`, but `GetThread` on a thread this new hasn't been checked against Instagram yet. termeownal skips step 2: the search result already has the name.
 
 ## 7. Messages, folders and other details
 
