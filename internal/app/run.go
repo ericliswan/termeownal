@@ -40,7 +40,7 @@ import (
 func Run(ctx context.Context, b core.Backend, st *store.Store, s core.Session, save func(core.Session) error, log zerolog.Logger, cfg config.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	prog := tea.NewProgram(ui.New(actions{ctx: ctx, b: b, st: st, log: log, sendTyping: cfg.SendTyping, notify: cfg.Notify, notifyPreview: cfg.NotifyPreview}, time.Now), tea.WithContext(ctx))
+	prog := tea.NewProgram(ui.New(actions{ctx: ctx, b: b, st: st, newDMs: new(newDMs), log: log, sendTyping: cfg.SendTyping, notify: cfg.Notify, notifyPreview: cfg.NotifyPreview}, time.Now), tea.WithContext(ctx))
 
 	p := newPump(b, st, prog, log)
 	p.session, p.save = s, save
@@ -60,6 +60,7 @@ type actions struct {
 	ctx           context.Context
 	b             core.Backend
 	st            *store.Store
+	newDMs        *newDMs
 	log           zerolog.Logger
 	sendTyping    bool
 	notify        bool
@@ -107,11 +108,55 @@ const sendTimeout = 30 * time.Second
 
 func (a actions) NewOTID() string { return a.b.NewOTID() }
 
+// cacheLocal caches m, a message being sent, with its thread if it's the
+// first in a new DM: otherwise a failed first message would be cached in
+// a thread that isn't, and so never shown again.
+func (a actions) cacheLocal(m core.Message) error {
+	t, ok := a.newDMs.get(m.Thread)
+	if !ok {
+		return a.st.AddMessage(a.ctx, m)
+	}
+	if err := a.st.AddFirstMessage(a.ctx, t, m); err != nil {
+		return err
+	}
+	a.newDMs.remove(m.Thread)
+	return nil
+}
+
+// newDMs holds the empty threads StartDM returned, by ID, until their first
+// message is cached.
+type newDMs struct {
+	mu      sync.Mutex
+	threads map[core.ThreadID]core.Thread
+}
+
+func (n *newDMs) put(t core.Thread) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.threads == nil {
+		n.threads = make(map[core.ThreadID]core.Thread)
+	}
+	n.threads[t.ID] = t
+}
+
+func (n *newDMs) get(id core.ThreadID) (core.Thread, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	t, ok := n.threads[id]
+	return t, ok
+}
+
+func (n *newDMs) remove(id core.ThreadID) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	delete(n.threads, id)
+}
+
 func (a actions) Send(m core.Message) tea.Cmd {
 	return func() tea.Msg {
 		// Cached first, so a failed send survives a restart. On a retry the
 		// local copy is cached already and this does nothing.
-		err := a.st.AddMessage(a.ctx, m)
+		err := a.cacheLocal(m)
 		if err == nil {
 			ctx, cancel := context.WithTimeout(a.ctx, sendTimeout)
 			err = a.b.Send(ctx, m.Thread, m.Text, m.OTID, m.ReplyTo.ID)
@@ -188,14 +233,17 @@ func (a actions) SearchUsers(query string) tea.Cmd {
 }
 
 // StartDM gets the 1:1 thread with someone and caches it. A new DM's empty
-// thread, which has no activity yet, isn't cached: the service creates the
-// thread with the first message, whose ThreadUpdated caches it.
+// thread, which has no activity yet, is cached with its first message.
 func (a actions) StartDM(with core.User) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(a.ctx, sendTimeout)
 		defer cancel()
 		t, err := a.b.StartDM(ctx, with)
-		if err == nil && !t.LastActivity.IsZero() {
+		switch {
+		case err != nil:
+		case t.LastActivity.IsZero():
+			a.newDMs.put(t)
+		default:
 			err = a.st.UpdateThread(ctx, t)
 		}
 		if err != nil {
