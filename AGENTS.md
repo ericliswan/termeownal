@@ -91,7 +91,7 @@ termeownal/
 │       ├── threadlist/
 │       ├── chat/
 │       ├── composer/
-│       ├── overlay/              # help, new DM, errors, emoji picker
+│       ├── overlay/              # help, new DM search, reaction picker
 │       └── theme/
 ├── sessions/                     # local session summaries, git-ignored (§13)
 ├── docs/
@@ -309,6 +309,7 @@ Indexes: `messages(thread_key, ts_ms, id)`, `messages(otid)`, `threads(last_acti
 - Emoji shortcodes in the composer, as in Discord: `:heart:` becomes ❤️ when the closing `:` is typed; after `:` and two letters, up to 5 matches show above the text (`↑`/`↓` move, `Tab`/`Enter` pick, `Esc` closes). The colon must start a word (`10:30` isn't one). Names come from `internal/ui/emoji/table.go`, generated from GitHub's gemoji (MIT) with `go generate ./internal/ui/emoji`.
 - `e` on a sent message opens the reaction picker: six quick reactions, or up to six matches as the user types part of a shortcode name; `←`/`→` move, `Enter` reacts, `Esc` closes. Picking the user's current reaction removes it. The UI shows the change at once and restores the old reaction if `React` fails; the cache gets it from the echo. Reactions show under the message, grouped by emoji with counts, the user's own highlighted.
 - `E` on the user's own sent message loads its text into the composer ("✎ Editing · esc cancels"; it replaces any draft and ends a reply); Enter sends the edit. `d` asks "Unsend this message for everyone? y/n" in the status bar; any key but `y` cancels. Both show at once and are undone if the call fails; the cache gets them from the echo. Edited messages end in "(edited)"; unsent ones show a dimmed "message unsent" and can't be replied or reacted to.
+- `Ctrl+N` opens the "New message" box from any pane: typing searches with `SearchUsers` once the keys pause for 300 ms (results for an older query are dropped), `↑`/`↓` move, `Enter` opens the thread from `StartDM` with focus on the composer, `Esc` closes. A new DM's empty thread stays in memory, not the cache, until its first message's echo brings the real thread.
 - Mark read only when the thread is visible and the terminal is focused (`tea.WithReportFocus`); no focus reporting → assume focused.
 - Unread: bold + `●`. Muted: dimmed, with "muted ·" before the time (dimming alone vanishes under `NO_COLOR`); `m` shows the change at once and undoes it if `Mute` fails. Day separators; group consecutive messages by sender.
 - "<name> is typing…" (or "A, B are typing…") at the bottom of the chat view; each start shows it for 6 s, and a stop or the member's message clears it. While the user types, the open thread is told at most every 4 s, and told they stopped on send, on clearing the text, on opening another thread or 5 s after the last edit.

@@ -74,6 +74,16 @@ func (m *Model) SetItems(items []Item) {
 	}
 }
 
+// Select moves the cursor to a thread, if it's in the list.
+func (m *Model) Select(id core.ThreadID) {
+	for i, li := range m.list.Items() {
+		if li.(Item).Thread.ID == id {
+			m.list.Select(i)
+			return
+		}
+	}
+}
+
 // Selected returns the thread under the cursor.
 func (m Model) Selected() (core.ThreadID, bool) {
 	it, ok := m.list.SelectedItem().(Item)

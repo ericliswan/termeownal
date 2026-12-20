@@ -178,6 +178,37 @@ func (a actions) Mute(thread core.ThreadID, muted bool) tea.Cmd {
 
 // call runs f, bounded by sendTimeout, as a command that returns an ErrorMsg
 // naming what if f fails.
+// SearchUsers finds people to message.
+func (a actions) SearchUsers(query string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(a.ctx, sendTimeout)
+		defer cancel()
+		users, err := a.b.SearchUsers(ctx, query)
+		if err != nil {
+			err = fmt.Errorf("search: %w", err)
+		}
+		return ui.SearchMsg{Query: query, Users: users, Err: err}
+	}
+}
+
+// StartDM gets the 1:1 thread with someone and caches it. A new DM's empty
+// thread, which has no activity yet, isn't cached: the service creates the
+// thread with the first message, whose ThreadUpdated caches it.
+func (a actions) StartDM(with core.User) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(a.ctx, sendTimeout)
+		defer cancel()
+		t, err := a.b.StartDM(ctx, with)
+		if err == nil && !t.LastActivity.IsZero() {
+			err = a.st.UpdateThread(ctx, t)
+		}
+		if err != nil {
+			return ui.DMStartedMsg{Err: fmt.Errorf("open chat: %w", err)}
+		}
+		return ui.DMStartedMsg{Thread: t}
+	}
+}
+
 func (a actions) call(what string, f func(context.Context) error) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(a.ctx, sendTimeout)

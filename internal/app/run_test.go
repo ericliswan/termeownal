@@ -191,3 +191,37 @@ func TestTypingFollowsTheSetting(t *testing.T) {
 		t.Fatal("typing not sent with send_typing on")
 	}
 }
+
+func TestStartDMCachesOnlyAThreadThatExists(t *testing.T) {
+	b := restoredFake(t)
+	st := openStore(t)
+	ctx := context.Background()
+	a := actions{ctx: ctx, b: b, st: st}
+
+	found, ok := a.SearchUsers("priya")().(ui.SearchMsg)
+	if !ok || found.Err != nil || found.Query != "priya" || len(found.Users) != 2 {
+		t.Fatalf("SearchUsers = %+v", found)
+	}
+	for _, tc := range []struct {
+		with   core.User
+		cached bool
+	}{
+		{with: found.Users[0], cached: true},                                                      // a 1:1 thread
+		{with: core.User{ID: 201, Username: "olivia.green", Name: "Olivia Green"}, cached: false}, // never messaged
+	} {
+		started, ok := a.StartDM(tc.with)().(ui.DMStartedMsg)
+		if !ok || started.Err != nil || started.Thread.ID != core.ThreadID(tc.with.ID) {
+			t.Fatalf("StartDM(%d) = %+v", tc.with.ID, started)
+		}
+		_, cached, err := st.Snapshot(ctx, snapshotMessages)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(cached, func(t core.Thread) bool { return t.ID == started.Thread.ID }); got != tc.cached {
+			t.Errorf("thread %d cached = %v, want %v", started.Thread.ID, got, tc.cached)
+		}
+	}
+	if started := a.StartDM(core.User{ID: 999})().(ui.DMStartedMsg); started.Err == nil {
+		t.Error("StartDM with an unknown user didn't fail")
+	}
+}
