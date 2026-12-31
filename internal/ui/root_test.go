@@ -379,6 +379,16 @@ func TestScreens(t *testing.T) {
 		h.press("R", "enter")
 		golden.RequireEqual(t, h.screen())
 	})
+	t.Run("filter", func(t *testing.T) {
+		h := newHarness(t, 100, 30)
+		h.press("/", "PRI")
+		golden.RequireEqual(t, h.screen())
+	})
+	t.Run("members", func(t *testing.T) {
+		h := newHarness(t, 100, 30)
+		h.press("j", "M")
+		golden.RequireEqual(t, h.screen())
+	})
 	t.Run("too small", func(t *testing.T) {
 		h := newHarness(t, 59, 20)
 		golden.RequireEqual(t, h.screen())
@@ -1024,6 +1034,150 @@ func TestNewDMWithRequester(t *testing.T) {
 	id, _ := h.m.chat.Thread()
 	if got, _ := h.m.list.Selected(); id != 302 || got != id || !h.m.requests || h.m.focus != paneChat {
 		t.Fatalf("want the request open, in the requests view:\n%s", h.screen())
+	}
+}
+
+// listed counts the threads in the list.
+func (h *harness) listed() int {
+	seen := map[core.ThreadID]bool{}
+	h.m.list.Top()
+	for {
+		id, ok := h.m.list.Selected()
+		if !ok || seen[id] {
+			h.m.list.Top()
+			return len(seen)
+		}
+		seen[id] = true
+		h.press("down")
+	}
+}
+
+func TestFilter(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	all := h.listed()
+	var group core.Thread
+	for _, st := range h.m.threads {
+		if st.IsGroup && !st.Request {
+			group = st.Thread
+		}
+	}
+	member := group.Members[len(group.Members)-1]
+	want := 0
+	for _, st := range h.m.threads {
+		if !st.Request && slices.ContainsFunc(st.Members, func(u core.User) bool { return u.ID == member.ID }) {
+			want++
+		}
+	}
+
+	// A username finds the groups that person is in too.
+	h.press("/", strings.ToUpper(member.Username))
+	if got := h.listed(); got != want || want == all {
+		t.Fatalf("%q lists %d of %d threads, want %d", member.Username, got, all, want)
+	}
+
+	// Letters that are keys elsewhere are text here.
+	h.press("?RMamjq")
+	if h.m.filter != strings.ToUpper(member.Username)+"?RMamjq" || h.m.help || h.m.requests || h.m.members != 0 {
+		t.Fatalf("filter = %q, want every letter typed into it", h.m.filter)
+	}
+	if h.listed() != 0 || !strings.Contains(h.screen(), "No threads") {
+		t.Fatalf("want an empty list:\n%s", h.screen())
+	}
+	h.press("enter")
+	if _, open := h.m.chat.Thread(); open || !h.m.filtering {
+		t.Fatal("enter did something with nothing listed")
+	}
+	h.press("esc")
+	if h.m.filtering || h.listed() != all {
+		t.Fatal("esc should list every thread again")
+	}
+
+	// Backspace takes back a letter, then ends the filter.
+	h.press("/", "é", "backspace")
+	if h.m.filter != "" || !h.m.filtering {
+		t.Fatalf("filter = %q after backspace, want it empty", h.m.filter)
+	}
+	h.press("backspace")
+	if h.m.filtering {
+		t.Fatal("backspace on an empty filter should end it")
+	}
+
+	// Esc stays on the thread that was found, enter opens it.
+	h.press("/")
+	h.do(tea.PasteMsg{Content: group.Title})
+	id, _ := h.m.list.Selected()
+	h.press("esc")
+	if got, _ := h.m.list.Selected(); got != id || id != group.ID {
+		t.Fatalf("on thread %d after esc, want %d", got, group.ID)
+	}
+	h.press("/", group.Title, "enter")
+	if got, _ := h.m.chat.Thread(); got != group.ID || h.m.filtering {
+		t.Fatalf("enter opened thread %d, want %d and no filter", got, group.ID)
+	}
+}
+
+func TestLongFilterShowsItsEnd(t *testing.T) {
+	h := newHarness(t, 60, 15)
+	h.press("/", strings.Repeat("x", 40)+"end")
+	if s := h.screen(); !strings.Contains(s, "xend█") {
+		t.Fatalf("want the end of the filter and the cursor:\n%s", s)
+	}
+}
+
+func TestHelpFitsASmallTerminal(t *testing.T) {
+	h := newHarness(t, 80, 24)
+	h.press("?")
+	if s := h.screen(); strings.Count(s, "\n") != 23 || !strings.Contains(s, "Esc or ? to close") {
+		t.Fatalf("want all of the help in 24 lines:\n%s", s)
+	}
+}
+
+func TestFilterRequests(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.press("R", "/", "bento")
+	id, ok := h.m.list.Selected()
+	if h.listed() != 1 || !ok || !h.m.threads[id].Request {
+		t.Fatalf("want only the matching request:\n%s", h.screen())
+	}
+	h.press("esc")
+	if !h.m.requests || h.listed() != 2 {
+		t.Fatal("esc should end the filter and stay in the requests")
+	}
+}
+
+func TestMembers(t *testing.T) {
+	h := newHarness(t, 100, 15)
+	id, _ := h.m.list.Selected()
+	var members []core.User
+	for i := range 20 {
+		members = append(members, core.User{ID: core.UserID(100 + i), Name: fmt.Sprintf("Member %02d", i), Username: fmt.Sprintf("m%02d", i)})
+	}
+	h.do(core.ThreadUpdated{Thread: core.Thread{ID: id, Title: "big", IsGroup: true, Members: members}})
+	h.press("M")
+	if s := h.screen(); !strings.Contains(s, "Members (21)") || !strings.Contains(s, "Member 00 @m00") || strings.Contains(s, "(you)") {
+		t.Fatalf("want the first members:\n%s", s)
+	}
+	h.press(strings.Repeat("j", 40))
+	if s := h.screen(); !strings.Contains(s, "(you)") || strings.Contains(s, "Member 00") {
+		t.Fatalf("want the end of the list:\n%s", s)
+	}
+	h.press("k")
+	if s := h.screen(); strings.Contains(s, "(you)") {
+		t.Fatalf("k should scroll up at once:\n%s", s)
+	}
+	h.press("esc")
+	if h.m.members != 0 || h.m.focus != paneThreads {
+		t.Fatal("esc should only close the list")
+	}
+
+	// It opens from the messages pane too, at the top.
+	h.press("enter", "shift+tab", "M")
+	if s := h.screen(); !strings.Contains(s, "Member 00") {
+		t.Fatalf("want the open thread's members:\n%s", s)
+	}
+	h.press("M")
+	if h.m.members != 0 {
+		t.Fatal("M should close the list")
 	}
 }
 

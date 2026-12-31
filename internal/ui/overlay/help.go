@@ -37,6 +37,8 @@ var helpKeys = [][2]string{
 	{"e", "react to the message"},
 	{"E / d", "edit / unsend your message"},
 	{"m", "in the thread list, mute or unmute the thread"},
+	{"/", "filter the thread list by name"},
+	{"M", "show who's in the thread"},
 	{"R / a", "show message requests / accept one"},
 	{"Ctrl+N", "new message: search for someone"},
 	{"Esc", "cancel the reply or edit, or back to the thread list"},
@@ -44,15 +46,20 @@ var helpKeys = [][2]string{
 	{"Ctrl+C", "quit"},
 }
 
-// Help is the key reference box.
-func Help() string {
+// Help is the key reference box. It leaves out its blank lines when it would
+// be over h high.
+func Help(h int) string {
+	gap, pad := "\n", 1
+	if len(helpKeys)+8 > h {
+		gap, pad = "", 0
+	}
 	var b strings.Builder
-	b.WriteString(theme.Title.Render("Keys") + "\n\n")
+	b.WriteString(theme.Title.Render("Keys") + "\n" + gap)
 	for _, k := range helpKeys {
 		b.WriteString(theme.Bold.Render(lipgloss.PlaceHorizontal(18, lipgloss.Left, k[0])) + k[1] + "\n")
 	}
-	b.WriteString("\n" + theme.Dim.Render("Esc or ? to close"))
-	return theme.FocusedPane.Padding(1, 2).Render(b.String())
+	b.WriteString(gap + theme.Dim.Render("Esc or ? to close"))
+	return theme.FocusedPane.Padding(pad, 2).Render(b.String())
 }
 
 // Center draws box over the middle of background, which is w×h cells.

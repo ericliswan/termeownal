@@ -232,6 +232,10 @@ type Model struct {
 	// inbox. accepting is the request being accepted, 0 for none.
 	requests  bool
 	accepting core.ThreadID
+	// filtering is set while the user types filter, which limits list to
+	// the threads that match it.
+	filtering bool
+	filter    string
 
 	chat     chat.Model
 	composer composer.Model
@@ -280,6 +284,10 @@ type Model struct {
 	search    overlay.Search
 	searchGen int
 	opening   string
+	// members is the thread whose member list is open, 0 for none, scrolled
+	// to row membersTop.
+	members    core.ThreadID
+	membersTop int
 }
 
 // New returns the UI. now is the clock used to label times.
@@ -540,7 +548,13 @@ func (m Model) paste(p tea.PasteMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.help || m.reactTo.ID != "" || m.focus != paneComposer {
+	if m.help || m.reactTo.ID != "" || m.members != 0 {
+		return m, nil
+	}
+	if m.filtering {
+		m.setFilter(m.filter + overlay.OneLine(p.Content))
+	}
+	if m.focus != paneComposer {
 		return m, nil
 	}
 	// Terminals send line breaks as \r or \r\n; the text box turns each \r
@@ -584,11 +598,19 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.members != 0 {
+		m.membersKey(s)
+		return m, nil
+	}
+	if m.filtering && m.filterKey(k) {
+		return m, nil
+	}
 	openID, open := m.chat.Thread()
 	switch {
 	case m.focus == paneComposer && m.composer.Suggesting() && (s == "tab" || s == "esc"):
 		// Picks or closes an emoji suggestion; handled below.
 	case s == "ctrl+n":
+		m.endFilter()
 		m.newDM, m.search = true, overlay.Search{}
 		return m, nil
 	case s == "tab" || s == "shift+tab":
@@ -623,6 +645,16 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if s == "/" {
+			m.filtering = true
+			m.refresh()
+			return m, nil
+		}
+		if s == "M" {
+			m.members, _ = m.list.Selected()
+			m.membersTop = 0
+			return m, nil
+		}
 		if s == "R" {
 			m.showRequests(!m.requests)
 			return m, nil
@@ -645,6 +677,9 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch {
 		case ok && s == "pgup" && m.chat.AtTop():
 			return m, m.loadOlder(id)
+		case ok && s == "M":
+			m.members, m.membersTop = id, 0
+			return m, nil
 		case ok && s == "a":
 			return m, m.accept(id)
 		case ok && m.isRequest(id) && slices.Contains([]string{"r", "e", "E", "d"}, s):
@@ -673,6 +708,65 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.compose(k)
 	}
 	return m, cmd
+}
+
+// membersKey handles a key while the member list is open.
+func (m *Model) membersKey(s string) {
+	last := overlay.MembersTop(len(m.threads[m.members].Members), m.height-1)
+	switch s {
+	case "esc", "M":
+		m.members = 0
+	case "up", "k":
+		m.membersTop = max(m.membersTop-1, 0)
+	case "down", "j":
+		m.membersTop = min(m.membersTop+1, last)
+	}
+}
+
+// filterKey handles a key while the user types a filter. It reports false
+// for one that does the same as without a filter, such as Enter.
+func (m *Model) filterKey(k tea.KeyPressMsg) bool {
+	switch s := k.String(); s {
+	case "esc":
+		m.endFilter()
+	case "backspace":
+		r := []rune(m.filter)
+		if len(r) == 0 {
+			m.endFilter()
+			return true
+		}
+		m.setFilter(string(r[:len(r)-1]))
+	default:
+		if k.Text == "" {
+			return false
+		}
+		m.setFilter(m.filter + k.Text)
+	}
+	return true
+}
+
+// setFilter limits the thread list to the threads that match filter, with
+// the cursor on the newest.
+func (m *Model) setFilter(filter string) {
+	m.filter = filter
+	m.refresh()
+	m.list.Top()
+}
+
+// endFilter shows every thread again, with the cursor on the same one.
+func (m *Model) endFilter() {
+	if m.filtering {
+		m.filtering, m.filter = false, ""
+		m.refresh()
+	}
+}
+
+// matches reports whether t's title or one of its members' names contains
+// filter, in any case.
+func matches(t core.Thread, filter string) bool {
+	filter = strings.ToLower(strings.TrimSpace(filter))
+	has := func(s string) bool { return strings.Contains(strings.ToLower(s), filter) }
+	return has(t.Title) || slices.ContainsFunc(t.Members, func(u core.User) bool { return has(u.Name) || has(u.Username) })
 }
 
 func (m Model) searchKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -774,6 +868,9 @@ func (m *Model) stopTyping() tea.Cmd {
 
 func (m *Model) setFocus(p pane) tea.Cmd {
 	m.focus = p
+	if p != paneThreads {
+		m.endFilter()
+	}
 	m.chat.SetFocused(p == paneChat)
 	if p == paneComposer {
 		return m.composer.Focus()
@@ -1178,6 +1275,10 @@ func (m *Model) refresh() {
 	case len(requests) > 0:
 		header = fmt.Sprintf("Requests (%d) · R show", len(requests))
 	}
+	if m.filtering {
+		states = slices.DeleteFunc(states, func(st *threadState) bool { return !matches(st.Thread, m.filter) })
+		header = "/" + ansi.TruncateLeft(m.filter, max(ansi.StringWidth(m.filter)-(m.listWidth()-5), 0), "…") + "█"
+	}
 	slices.SortFunc(states, func(a, b *threadState) int {
 		return cmp.Or(b.LastActivity.Compare(a.LastActivity), cmp.Compare(a.ID, b.ID))
 	})
@@ -1314,10 +1415,13 @@ func (m Model) render() string {
 	)
 	body := lipgloss.JoinHorizontal(lipgloss.Top, style(paneThreads).Width(lw).Height(h).Render(m.list.View()), right)
 	if m.help {
-		body = overlay.Center(body, overlay.Help(), m.width, h)
+		body = overlay.Center(body, overlay.Help(h), m.width, h)
 	}
 	if m.reactTo.ID != "" {
 		body = overlay.Center(body, m.picker.View(), m.width, h)
+	}
+	if m.members != 0 {
+		body = overlay.Center(body, overlay.Members(m.threads[m.members].Members, m.me, m.membersTop, h), m.width, h)
 	}
 	if m.newDM {
 		body = overlay.Center(body, m.search.View(), m.width, h)
