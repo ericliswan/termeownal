@@ -219,6 +219,17 @@ func (a actions) Mute(thread core.ThreadID, muted bool) tea.Cmd {
 	})
 }
 
+// AcceptRequest accepts a message request. Like Mute, it updates the cache
+// itself.
+func (a actions) AcceptRequest(thread core.ThreadID) tea.Cmd {
+	return a.call("accept request", func(ctx context.Context) error {
+		if err := a.b.AcceptRequest(ctx, thread); err != nil {
+			return err
+		}
+		return a.st.SetRequest(ctx, thread, false)
+	})
+}
+
 // SearchUsers finds people to message.
 func (a actions) SearchUsers(query string) tea.Cmd {
 	return func() tea.Msg {

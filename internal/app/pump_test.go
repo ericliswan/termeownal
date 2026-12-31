@@ -291,7 +291,8 @@ func TestReplayedEventsChangeNothing(t *testing.T) {
 	at := testNow.Add(time.Minute)
 	events := []core.Event{
 		core.ThreadMuted{Thread: th.ID, Muted: true},
-		core.ThreadUpdated{Thread: th}, // doesn't know it's muted
+		core.ThreadRequest{Thread: th.ID, Request: true},
+		core.ThreadUpdated{Thread: th}, // doesn't know it's muted or a request
 		core.MessageAdded{Message: core.Message{ID: "mid.replayed", Thread: th.ID, Sender: th.Members[0].ID, At: at, Text: "hi"}},
 		core.MessageAdded{Message: core.Message{ID: "mid.unsent", Thread: th.ID, Sender: 1, At: at, Text: "oops"}},
 		core.ThreadRead{Thread: th.ID, Until: at},
@@ -325,6 +326,9 @@ func TestReplayedEventsChangeNothing(t *testing.T) {
 	}
 	if !got.Muted {
 		t.Error("thread update unmuted the thread")
+	}
+	if !got.Request {
+		t.Error("thread update accepted the request")
 	}
 	if upTo := got.ReadUpTo[th.Members[0].ID]; !upTo.Equal(at) {
 		t.Errorf("member read up to %v, want %v", upTo, at)

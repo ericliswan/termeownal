@@ -162,6 +162,8 @@ func (p *pump) apply(ctx context.Context, ev core.Event) core.Event {
 		err = p.st.UpdateThread(ctx, e.Thread)
 	case core.ThreadMuted:
 		err = p.st.SetMuted(ctx, e.Thread, e.Muted)
+	case core.ThreadRequest:
+		err = p.st.SetRequest(ctx, e.Thread, e.Request)
 	case core.ThreadRead:
 		err = p.st.MarkRead(ctx, e.Thread, e.Until)
 	case core.ReadReceipt:
