@@ -288,6 +288,20 @@ func TestMigration5KeepsOnlyLocalMessages(t *testing.T) {
 	}
 }
 
+func TestMigration8KeepsOnlyLocalMessages(t *testing.T) {
+	db := migrateTo(t, 8, `
+		INSERT INTO threads (thread_key, title, is_group, last_activity_ms, unread, history_complete) VALUES (2, 'Ana', 0, 3, 0, 1);
+		INSERT INTO messages (id, thread_key, sender_fbid, ts_ms, content_type, text, otid, send_state) VALUES
+			('mid.$sent', 2, 1, 3, 'IMAGE', '', '', 0),
+			('local:o1', 2, 1, 4, 'TEXT', 'x', 'o1', 2)`)
+	if ids := column[string](t, db, "SELECT id FROM messages"); !slices.Equal(ids, []string{"local:o1"}) {
+		t.Errorf("ids = %q, want the unsent local copy", ids)
+	}
+	if done := column[bool](t, db, "SELECT history_complete FROM threads"); !slices.Equal(done, []bool{false}) {
+		t.Errorf("history_complete = %v, want false so history loads again", done)
+	}
+}
+
 func TestOpenRefusesNewerSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache.db")
 	db, err := sql.Open("sqlite", path)
@@ -344,7 +358,8 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()
 	reply := msg("a3", dm, anaID, 10)
-	reply.ReplyTo = core.Quote{ID: "a2", Sender: meID, Text: "text a2", ContentType: "TEXT"}
+	reply.ReplyTo = core.Quote{ID: "a2", Sender: meID, Text: "text a2", Label: "photo", ContentType: "TEXT"}
+	reply.Label, reply.Forwarded = "voice 0:08", true
 	must(t, s.PutThreads(ctx, []core.Thread{
 		{
 			ID: dm, Title: "Ana", Members: []core.User{ana}, LastActivity: at(10), Unread: true,
@@ -592,6 +607,7 @@ func TestReactions(t *testing.T) {
 func TestEditsAndUnsends(t *testing.T) {
 	a1 := msg("a1", dm, anaID, 1)
 	a1.Reactions = []core.Reaction{{User: meID, Emoji: "👍", ID: "r1"}}
+	a1.Label, a1.Forwarded = "photo", true
 	s := withDM(t, a1, msg("a2", dm, meID, 2))
 	ctx := t.Context()
 	edited := func(text string, min int) core.Message {

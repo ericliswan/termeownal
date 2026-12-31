@@ -35,7 +35,8 @@ import (
 const notMe = "sender_fbid IS NOT (SELECT fbid FROM account)"
 
 const messageCols = "id, thread_key, sender_fbid, ts_ms, content_type, text, otid, send_state, " +
-	"reply_to_id, reply_sender_fbid, reply_text, reply_content_type, edited_at_ms, unsent"
+	"reply_to_id, reply_sender_fbid, reply_text, reply_content_type, edited_at_ms, unsent, " +
+	"label, reply_label, forwarded"
 
 // Snapshot returns the cached account (the zero User if none) and every
 // cached thread, most recently active first, each with its newest n messages,
@@ -285,10 +286,11 @@ func putMessage(ctx context.Context, tx *sql.Tx, m core.Message) (bool, error) {
 		}
 	}
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO messages (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO messages (`+messageCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO NOTHING`,
 		m.ID, m.Thread, m.Sender, m.At.UnixMilli(), m.ContentType, m.Text, m.OTID, m.State,
-		m.ReplyTo.ID, m.ReplyTo.Sender, m.ReplyTo.Text, m.ReplyTo.ContentType, editedMS(m.EditedAt), m.Unsent)
+		m.ReplyTo.ID, m.ReplyTo.Sender, m.ReplyTo.Text, m.ReplyTo.ContentType, editedMS(m.EditedAt), m.Unsent,
+		m.Label, m.ReplyTo.Label, m.Forwarded)
 	if err != nil {
 		return false, err
 	}
@@ -366,7 +368,7 @@ func (s *Store) EditMessage(ctx context.Context, msg core.MessageID, text string
 // reactions.
 func (s *Store) UnsendMessage(ctx context.Context, msg core.MessageID) error {
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE messages SET text = '', content_type = '', unsent = 1 WHERE id = ?", msg)
+		_, err := tx.ExecContext(ctx, "UPDATE messages SET text = '', label = '', content_type = '', forwarded = 0, unsent = 1 WHERE id = ?", msg)
 		if err != nil {
 			return err
 		}
@@ -576,7 +578,8 @@ func messagesBefore(ctx context.Context, tx *sql.Tx, thread core.ThreadID, befor
 		var ms, editMS int64
 		q := &m.ReplyTo
 		if err := rows.Scan(&m.ID, &m.Thread, &m.Sender, &ms, &m.ContentType, &m.Text, &m.OTID, &m.State,
-			&q.ID, &q.Sender, &q.Text, &q.ContentType, &editMS, &m.Unsent); err != nil {
+			&q.ID, &q.Sender, &q.Text, &q.ContentType, &editMS, &m.Unsent,
+			&m.Label, &q.Label, &m.Forwarded); err != nil {
 			return nil, err
 		}
 		m.At = time.UnixMilli(ms)
