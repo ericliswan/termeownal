@@ -402,7 +402,7 @@ Plan:
 | text | text, with `@mentions` highlighted |
 | image / video / GIF / sticker | `[photo]`, `[video 0:12]`, `[gif]`, `[sticker]` — `o` opens |
 | voice | `[voice 0:08]` — `o` plays with system player |
-| shared post / reel / story / profile | `[reel by @user]`, `[post by @user]`, `[story]`, `[profile @user]` — `o` opens the URL |
+| shared post / reel / story / profile | `[reel by @user]`, `[post by @user]`, `[story by @user]`, `[profile @user]`, `[link host]` — `o` opens the URL |
 | forwarded | prefix `↪ forwarded` |
 | reply | quoted first line of `RepliedToMessage` above |
 | expiring / view-once | `[view-once photo]` (don't download) |
@@ -422,7 +422,7 @@ SQLite file `cache.db` in termeownal's data directory. Paths: use `adrg/xdg` (or
 | `users` | `fbid` PK, `igid`, `username`, `full_name`, `avatar_url`, `updated_at` |
 | `threads` | `thread_key` PK, `title`, `is_group`, `last_activity_ms`, `unread`, `marked_unread`, `muted`, `request`, `pinned`, `image_url`, `history_complete` |
 | `thread_members` | `thread_key`, `user_fbid`, `nickname`, `is_admin`, `read_up_to_ms` |
-| `messages` | `id` PK, `thread_key`, `sender_fbid`, `ts_ms`, `kind`, `content_type`, `text`, `snippet`, `reply_to_id`, `reply_sender_fbid`, `reply_text`, `reply_content_type`, `edited_at`, `deleted`, `forwarded`, `otid`, `send_state` |
+| `messages` | `id` PK, `thread_key`, `sender_fbid`, `ts_ms`, `kind`, `content_type`, `text`, `label`, `snippet`, `reply_to_id`, `reply_sender_fbid`, `reply_text`, `reply_label`, `reply_content_type`, `edited_at`, `deleted`, `forwarded`, `otid`, `send_state` |
 | `reactions` | `message_id`, `user_fbid`, `emoji`, `log_message_id` (removals can arrive with sender 0; `docs/ids.md` §4) |
 
 Indexes: `messages(thread_key, ts_ms, id)`, `messages(otid)`, `threads(last_activity_ms)`. Migration 1 creates only the columns Phase 1 uses; each later phase adds its columns, and the `reactions` table, in a new migration. A thread's cached messages are kept contiguous (a newest page that doesn't reach the cache drops the older cached ones), so the oldest cached message is the paging cursor. Short and long thread IDs aren't stored: the adapter keeps them in memory (§4.5).
@@ -570,10 +570,10 @@ Throwaway code in `spike/`. Goal: prove every core call works and learn the ID m
 - [x] Message requests in their own list (`R`): view + accept with `a` (#100).
 - [x] Mute and unmute with `m`; muted threads dimmed and silent (#85).
 - [x] Thread filter with `/`, by title or member; member list with `M` (#103). Admins and nicknames not shown yet.
-- [ ] Content-type mapping table (§9) from Phase 0/1 logs.
+- [x] Content-type mapping table (§9), from upstream's types (#105). `@mentions` not highlighted yet.
 
 ### Phase 4 — Media · ~1 week
-- [ ] Media placeholders with duration/size where available.
+- [ ] Media placeholders with size where available (duration done, #105).
 - [ ] `o` → `FetchMedia` → temp file → `xdg-open` / `open`.
 - [ ] Inline images on kitty / iTerm2 / sixel terminals (detect support, fall back to placeholder).
 - [ ] Send image from path (`/upload ~/pic.jpg` or `Ctrl+U` file prompt) via `SendMedia`.

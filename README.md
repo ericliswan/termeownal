@@ -60,6 +60,7 @@ termeownal talks to Instagram through [`instameow`](https://github.com/mautrix/m
 - Replies: select a message with `j`/`k` and press `r`; quoted replies show above the message
 - Reactions under each message; select one and press `e` to react, searching by name like `:joy:`
 - Edits and unsends: select your message and press `E` to edit it or `d` to unsend it; others' show as "(edited)" and "message unsent"
+- Labels for what isn't text: photos, videos, voice messages, stickers, and shared reels, posts and stories, such as `[video 0:12]` or `[reel by @x]`
 - "Seen" under your newest message once the other side has read it
 - Typing indicators both ways; set `send_typing = false` to stop sending yours
 - Emoji by name, as in Discord: type `:heart:` for ❤️, or pick from the matches shown after `:he`

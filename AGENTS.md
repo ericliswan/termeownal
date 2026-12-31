@@ -78,6 +78,7 @@ termeownal/
 │   │   │   ├── login.go          # login method choice, cookie login
 │   │   │   ├── password.go       # password login step machine
 │   │   │   ├── convert.go        # slidetypes → core
+│   │   │   ├── content.go        # labels for photos, shares and so on
 │   │   │   ├── dm.go             # user search, new DMs
 │   │   │   ├── events.go         # ClientEvent / Delta → core.Event
 │   │   │   ├── ids.go            # ThreadKey ↔ short ID ↔ long ID
@@ -285,8 +286,11 @@ Read upstream to learn; never copy `igconnector` wholesale and never import it.
 5. New DM (`StartDM`, with a user from `SearchUsers`): `FetchThreadID(ctx, userFBID)`, then `GetThread` for an existing thread; `ErrThreadNotFound` → an empty thread keyed by `userFBID`, named from the search result (no `GetUserForNewDM` call). Until a thread with that key is seen, `History` returns nothing, `Send` uses `RecipientIGIDs: []string{userFBID}` and no thread ID, and other calls fail without a lookup. `app` caches the empty thread with its first message (`store.AddFirstMessage`), so a failed first message is still listed after a restart; the adapter, which has forgotten `StartDM` by then, learns again from `ErrThreadNotFound` that the key is a new DM (§6.3). The echo arrives with a new short ID, which the delta handler looks up with `GetThread` like any other (key = `userFBID`), sending `ThreadUpdated` first.
 
 ### 7.4 Rendering
-- Phase 1: `TextBody`; otherwise `[ContentType]` (`IGDSnippet` is empty in history). Skip `REACTION_LOG_XMAT` entries; they aren't chat lines. Log every `ContentType` seen at `debug` to build the Phase 3 mapping.
-- Phase 3+: `[photo]`, `[video 0:12]`, `[voice 0:08]`, `[gif]`, `[sticker]`, `[reel by @x]`, `[post by @y]`, `[story]`, `[profile @x]`, `↪ forwarded`, quoted reply line, `(edited)`, `message unsent`, `[view-once photo]` (never download), `[unsupported: <type>]`.
+- `TextBody`; `[ContentType]` when a message has no text and no content to label (`IGDSnippet` is empty in history). Skip `REACTION_LOG_XMAT` entries; they aren't chat lines.
+- `content.go` turns each content type into `core.Message.Label`, which the UI shows dimmed in brackets before any text: `photo`, `3 photos`, `2 photos, 1 video`, `video 0:12`, `voice 0:08`, `gif`, `sticker`, `song <title> by <artist>`, `reel by @x`, `post by @x`, `story by @x`, `story highlight`, `profile @x`, `link <host>`, `share: <title>`, `view-once photo` (never download), `unsupported: <type>`. Admin text ("x named the group") is a label too. Quotes carry their own label.
+- A share is named by its URL, and its author only when the header looks like a username. A text message with a link stays plain text: the share is only the link's preview. A video's length comes from its DASH manifest.
+- Also shown: `↪ forwarded` above the message, the quoted reply line, `(edited)`, `message unsent`. A message with a label can't be edited.
+- Labels can hold what users wrote, so rule 4 (§2) covers them like message text: log only `ContentType` and the content's `__typename`.
 - End-to-end encrypted chats are **not supported** by upstream, and Phase 0 couldn't create one to see how they appear. Label threads with an unfamiliar subtype or `input_mode` instead of failing silently.
 
 ### 7.5 Storage (`store`)
@@ -298,7 +302,7 @@ SQLite via `modernc.org/sqlite`, numbered migrations, `cache.db` in the data dir
 | `users` | `fbid` PK, `igid`, `username`, `full_name`, `avatar_url`, `updated_at` |
 | `threads` | `thread_key` PK, `title`, `is_group`, `last_activity_ms`, `unread`, `marked_unread`, `muted`, `request` (a message request), `pinned`, `image_url`, `history_complete` |
 | `thread_members` | `thread_key`, `user_fbid`, `nickname`, `is_admin`, `read_up_to_ms` (the member's read watermark; only ever raised) |
-| `messages` | `id` PK, `thread_key`, `sender_fbid`, `ts_ms`, `kind`, `content_type`, `text`, `snippet`, `reply_to_id`, `reply_sender_fbid`, `reply_text`, `reply_content_type` (a copy of the quoted message, which may be older than the cache), `edited_at_ms` (0 if never; an older edit never replaces a newer one), `unsent` (text and reactions cleared), `forwarded`, `otid`, `send_state` |
+| `messages` | `id` PK, `thread_key`, `sender_fbid`, `ts_ms`, `kind`, `content_type`, `text`, `label` (§7.4), `snippet`, `reply_to_id`, `reply_sender_fbid`, `reply_text`, `reply_label`, `reply_content_type` (a copy of the quoted message, which may be older than the cache), `edited_at_ms` (0 if never; an older edit never replaces a newer one), `unsent` (text, label and reactions cleared), `forwarded`, `otid`, `send_state` |
 | `reactions` | `message_id`, `user_fbid`, `emoji`, `log_message_id` (removals can arrive with sender 0; `docs/ids.md` §4) |
 
 Indexes: `messages(thread_key, ts_ms, id)`, `messages(otid)`, `threads(last_activity_ms)`. Migration 1 creates only the columns Phase 1 uses; each later phase adds its columns, and the `reactions` table, in a new migration. A thread's cached messages are kept contiguous (a newest page that doesn't reach the cache drops the older cached ones), so the oldest cached message is the paging cursor. Secrets never go in SQLite. Message text in the cache is plaintext; that's documented, not a bug.
