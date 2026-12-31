@@ -59,6 +59,12 @@ var strangers = []core.User{
 	{ID: 203, Username: "priya.s.art", Name: "Priya S."},
 }
 
+// requesters have each sent the user a message request.
+var requesters = []core.User{
+	{ID: 301, Username: "bento.club", Name: "Bento Club"},
+	{ID: 302, Username: "theo.marsh", Name: "Theo Marsh"},
+}
+
 // threadSpecs lists the canned threads, most recent first. A 1:1 thread's ID
 // is the other person's user ID, as on Instagram; a group gets its own.
 var threadSpecs = []struct {
@@ -197,6 +203,24 @@ func seedData(now time.Time) []*seedThread {
 			t.ReadUpTo[u.ID] = t.history[max(0, len(t.history)-1-j)].At
 		}
 		threads = append(threads, t)
+	}
+	return append(threads, seedRequests(last)...)
+}
+
+// seedRequests returns a message request from each of the requesters, the
+// newest an hour before last.
+func seedRequests(last time.Time) []*seedThread {
+	texts := []string{"hi! are you still selling the desk?", "hey, i think we met at the climbing gym"}
+	threads := make([]*seedThread, len(requesters))
+	for i, u := range requesters {
+		last = last.Add(-time.Hour)
+		id := core.ThreadID(u.ID)
+		threads[i] = &seedThread{
+			Thread: core.Thread{ID: id, Title: defaultTitle([]core.User{u}), Members: []core.User{u}, LastActivity: last,
+				Unread: true, Request: true, ReadUpTo: map[core.UserID]time.Time{u.ID: last}},
+			history: []core.Message{{ID: core.MessageID(fmt.Sprintf("mid.$fakerequest%d", i)), Thread: id, Sender: u.ID,
+				At: last, ContentType: contentText, Text: texts[i]}},
+		}
 	}
 	return threads
 }

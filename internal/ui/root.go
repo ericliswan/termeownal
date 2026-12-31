@@ -21,6 +21,7 @@ package ui
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -80,6 +81,9 @@ type Actions interface {
 	// Mute mutes or unmutes thread, on the service and in the cache;
 	// returns an ErrorMsg if that fails, otherwise nil.
 	Mute(thread core.ThreadID, muted bool) tea.Cmd
+	// AcceptRequest accepts a message request, on the service and in the
+	// cache; returns an ErrorMsg if that fails, otherwise nil.
+	AcceptRequest(thread core.ThreadID) tea.Cmd
 	// Notify shows a desktop notification; returns nil. app may leave body
 	// out (notify_preview).
 	Notify(title, body string) tea.Cmd
@@ -173,6 +177,12 @@ type muteFailedMsg struct {
 	err    error
 }
 
+// acceptedMsg is the result of accepting a message request.
+type acceptedMsg struct {
+	thread core.ThreadID
+	err    error
+}
+
 // restoreMsg puts back prev, a message the user's edit or unsend changed,
 // after the call failed with err.
 type restoreMsg struct {
@@ -217,7 +227,12 @@ type Model struct {
 	me      core.User
 	threads map[core.ThreadID]*threadState
 
-	list     threadlist.Model
+	list threadlist.Model
+	// requests is set while list shows the message requests instead of the
+	// inbox. accepting is the request being accepted, 0 for none.
+	requests  bool
+	accepting core.ThreadID
+
 	chat     chat.Model
 	composer composer.Model
 	focus    pane
@@ -283,13 +298,19 @@ func New(act Actions, now func() time.Time) Model {
 // Init does nothing: app sends the threads as SnapshotMsgs.
 func (m Model) Init() tea.Cmd { return nil }
 
-// Update handles input, action results and core events, then marks the open
-// thread read if the user can see it.
+// Update handles input, action results and core events, then moves out of
+// the composer if the open thread turned out to be a request, and marks the
+// open thread read if the user can see it.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	nm := next.(Model)
+	var stop tea.Cmd
+	if id, ok := nm.chat.Thread(); ok && nm.focus == paneComposer && nm.isRequest(id) {
+		nm.setReply(core.Quote{})
+		stop = tea.Batch(nm.stopTyping(), nm.setFocus(paneChat))
+	}
 	read := nm.markRead()
-	return nm, tea.Batch(cmd, read)
+	return nm, tea.Batch(cmd, stop, read)
 }
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -395,6 +416,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case muteFailedMsg:
 		m.setMuted(msg.thread, msg.prev)
 		return m.fail(msg.err), nil
+	case acceptedMsg:
+		m.accepting = 0
+		if msg.err != nil {
+			return m.fail(msg.err), nil
+		}
+		m.setRequest(msg.thread, false)
 	case searchDueMsg:
 		if m.newDM && msg.gen == m.searchGen {
 			return m, m.act.SearchUsers(m.search.Query())
@@ -425,13 +452,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.authErr = msg.Err
 	case core.ThreadUpdated:
 		t := msg.Thread
-		if st, ok := m.threads[t.ID]; ok {
-			t.Muted = st.Muted // only a snapshot or ThreadMuted changes it
-		}
+		m.keepState(&t)
 		m.upsert(t)
 		m.refresh()
 	case core.ThreadMuted:
 		m.setMuted(msg.Thread, msg.Muted)
+	case core.ThreadRequest:
+		m.setRequest(msg.Thread, msg.Request)
 	case core.ThreadRead:
 		if st, ok := m.threads[msg.Thread]; ok {
 			st.Unread = false
@@ -557,7 +584,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	_, open := m.chat.Thread()
+	openID, open := m.chat.Thread()
 	switch {
 	case m.focus == paneComposer && m.composer.Suggesting() && (s == "tab" || s == "esc"):
 		// Picks or closes an emoji suggestion; handled below.
@@ -566,7 +593,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case s == "tab" || s == "shift+tab":
 		order := []pane{paneThreads, paneChat}
-		if open {
+		if open && !m.isRequest(openID) {
 			order = append(order, paneComposer)
 		}
 		step := 1
@@ -576,6 +603,9 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.setFocus(order[(slices.Index(order, m.focus)+step)%len(order)])
 	case s == "esc" && (m.reply.ID != "" || m.editing.ID != ""):
 		m.setReply(core.Quote{})
+		return m, nil
+	case s == "esc" && m.focus == paneThreads && m.requests:
+		m.showRequests(false)
 		return m, nil
 	case s == "esc":
 		return m, m.setFocus(paneThreads)
@@ -589,12 +619,17 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case paneThreads:
 		if s == "enter" {
 			if id, ok := m.list.Selected(); ok {
-				var stop tea.Cmd
-				if cur, _ := m.chat.Thread(); cur != id {
-					m.setReply(core.Quote{})
-					stop = m.stopTyping()
-				}
-				return m, tea.Batch(stop, m.open(id), m.setFocus(paneComposer))
+				return m, m.enter(id)
+			}
+			return m, nil
+		}
+		if s == "R" {
+			m.showRequests(!m.requests)
+			return m, nil
+		}
+		if s == "a" {
+			if id, ok := m.list.Selected(); ok {
+				return m, m.accept(id)
 			}
 			return m, nil
 		}
@@ -610,6 +645,10 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch {
 		case ok && s == "pgup" && m.chat.AtTop():
 			return m, m.loadOlder(id)
+		case ok && s == "a":
+			return m, m.accept(id)
+		case ok && m.isRequest(id) && slices.Contains([]string{"r", "e", "E", "d"}, s):
+			return m, nil // each would answer the sender
 		case ok && s == "r":
 			return m, m.replyOrRetry(id)
 		case ok && s == "e":
@@ -664,22 +703,30 @@ func (m *Model) searchSoon() tea.Cmd {
 	return m.tick(searchDelay, func(time.Time) tea.Msg { return searchDueMsg{gen} })
 }
 
-// openDM shows a thread StartDM returned and moves to the composer. A new
-// DM's empty thread lives only here until its first message's echo brings
-// the real one.
-func (m *Model) openDM(t core.Thread) tea.Cmd {
-	if st, ok := m.threads[t.ID]; ok {
-		t.Muted = st.Muted // only a snapshot or ThreadMuted changes it
-	}
-	m.upsert(t)
-	m.refresh()
-	m.list.Select(t.ID)
+// enter opens thread id and moves to the composer, or to the messages if
+// it's a request, which can't be answered yet.
+func (m *Model) enter(id core.ThreadID) tea.Cmd {
 	var stop tea.Cmd
-	if cur, _ := m.chat.Thread(); cur != t.ID {
+	if cur, _ := m.chat.Thread(); cur != id {
 		m.setReply(core.Quote{})
 		stop = m.stopTyping()
 	}
-	return tea.Batch(stop, m.open(t.ID), m.setFocus(paneComposer))
+	to := paneComposer
+	if m.isRequest(id) {
+		to = paneChat
+	}
+	return tea.Batch(stop, m.open(id), m.setFocus(to))
+}
+
+// openDM shows and enters a thread StartDM returned. A new DM's empty thread
+// lives only here until its first message's echo brings the real one.
+func (m *Model) openDM(t core.Thread) tea.Cmd {
+	m.keepState(&t)
+	m.upsert(t)
+	m.requests = t.Request
+	m.refresh()
+	m.list.Select(t.ID)
+	return m.enter(t.ID)
 }
 
 // compose passes a key or a paste to the composer, then fits the layout to
@@ -781,10 +828,11 @@ func (m *Model) onScreen(id core.ThreadID) bool {
 }
 
 // markRead marks the open thread read up to its newest message if it's
-// unread and on screen in a focused terminal.
+// unread and on screen in a focused terminal. A request stays unread until
+// it's accepted: its sender mustn't learn that the user saw it.
 func (m *Model) markRead() tea.Cmd {
 	id, ok := m.chat.Thread()
-	if !ok || !m.onScreen(id) || !m.threads[id].Unread {
+	if !ok || !m.onScreen(id) || !m.threads[id].Unread || m.isRequest(id) {
 		return nil
 	}
 	msgs := m.threads[id].Messages
@@ -868,6 +916,65 @@ func (m *Model) setMuted(thread core.ThreadID, muted bool) {
 	if st, ok := m.threads[thread]; ok {
 		st.Muted = muted
 		m.refresh()
+	}
+}
+
+// keepState gives t, a thread from an event or StartDM, what those don't
+// know: only a snapshot, ThreadMuted or ThreadRequest changes it.
+func (m *Model) keepState(t *core.Thread) {
+	if st, ok := m.threads[t.ID]; ok {
+		t.Muted, t.Request = st.Muted, st.Request
+	}
+}
+
+func (m *Model) isRequest(id core.ThreadID) bool {
+	st, ok := m.threads[id]
+	return ok && st.Request
+}
+
+// accept accepts a message request. Unlike mute, it shows nothing until the
+// service confirms: accepting marks the thread read, which can't be undone.
+func (m *Model) accept(thread core.ThreadID) tea.Cmd {
+	if !m.isRequest(thread) || m.accepting != 0 {
+		return nil
+	}
+	m.accepting = thread
+	cmd := m.act.AcceptRequest(thread)
+	return func() tea.Msg {
+		if e, ok := cmd().(ErrorMsg); ok {
+			return acceptedMsg{thread: thread, err: e.Err}
+		}
+		return acceptedMsg{thread: thread}
+	}
+}
+
+// setRequest records whether thread is a request. The list follows the open
+// thread to the inbox when it's accepted.
+func (m *Model) setRequest(thread core.ThreadID, request bool) {
+	st, ok := m.threads[thread]
+	if !ok || st.Request == request {
+		return
+	}
+	st.Request = request
+	if open, _ := m.chat.Thread(); open == thread && !request && m.requests {
+		m.showRequests(false)
+		return
+	}
+	m.refresh()
+}
+
+// showRequests switches the list between the message requests, if there are
+// any, and the inbox, with the cursor on the open thread if it's there.
+func (m *Model) showRequests(requests bool) {
+	was := m.requests
+	m.requests = requests
+	m.refresh()
+	if m.requests == was {
+		return // there are none to show
+	}
+	m.list.Top()
+	if id, ok := m.chat.Thread(); ok {
+		m.list.Select(id)
 	}
 }
 
@@ -1015,10 +1122,11 @@ func (m *Model) upsert(t core.Thread) {
 const notifyMaxAge = time.Minute
 
 // notify returns a desktop notification for msg, just added, if it's
-// someone else's, recent, and its thread is neither muted nor on screen.
+// someone else's, recent, and its thread is neither muted, a request nor on
+// screen.
 func (m *Model) notify(msg core.Message) tea.Cmd {
 	st := m.threads[msg.Thread]
-	if st.Muted || msg.Sender == m.me.ID || !chat.Visible(msg) || m.now().Sub(msg.At) > notifyMaxAge || m.onScreen(msg.Thread) {
+	if st.Muted || st.Request || msg.Sender == m.me.ID || !chat.Visible(msg) || m.now().Sub(msg.At) > notifyMaxAge || m.onScreen(msg.Thread) {
 		return nil
 	}
 	title := st.Title
@@ -1054,9 +1162,21 @@ func (m *Model) addMessage(msg core.Message) {
 
 // refresh redraws the thread list and the open thread from m.threads.
 func (m *Model) refresh() {
-	states := make([]*threadState, 0, len(m.threads))
+	var inbox, requests []*threadState
 	for _, st := range m.threads {
-		states = append(states, st)
+		if st.Request {
+			requests = append(requests, st)
+		} else {
+			inbox = append(inbox, st)
+		}
+	}
+	m.requests = m.requests && len(requests) > 0
+	states, header := inbox, ""
+	switch {
+	case m.requests:
+		states, header = requests, fmt.Sprintf("Message requests (%d) · R back", len(requests))
+	case len(requests) > 0:
+		header = fmt.Sprintf("Requests (%d) · R show", len(requests))
 	}
 	slices.SortFunc(states, func(a, b *threadState) int {
 		return cmp.Or(b.LastActivity.Compare(a.LastActivity), cmp.Compare(a.ID, b.ID))
@@ -1065,6 +1185,7 @@ func (m *Model) refresh() {
 	for i, st := range states {
 		items[i] = threadlist.Item{Thread: st.Thread, Preview: m.preview(st.Messages)}
 	}
+	m.list.SetHeader(header)
 	m.list.SetItems(items)
 	if id, ok := m.chat.Thread(); ok {
 		st := m.threads[id]
@@ -1222,6 +1343,10 @@ func (m Model) statusBar() string {
 		left += "  " + lipgloss.NewStyle().Foreground(theme.Error).Render("! "+m.errText)
 	} else if m.opening != "" {
 		left += "  " + theme.Dim.Render("opening "+m.opening+"…")
+	} else if m.accepting != 0 {
+		left += "  " + theme.Dim.Render("accepting…")
+	} else if id, ok := m.chat.Thread(); ok && m.isRequest(id) {
+		left += "  " + theme.Dim.Render("message request · a accept")
 	}
 	right := theme.Dim.Render("? help · ctrl+c quit")
 	left = ansi.Truncate(left, max(m.width-lipgloss.Width(right)-1, 0), "…")

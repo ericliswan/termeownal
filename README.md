@@ -65,12 +65,13 @@ termeownal talks to Instagram through [`instameow`](https://github.com/mautrix/m
 - Emoji by name, as in Discord: type `:heart:` for ❤️, or pick from the matches shown after `:he`
 - New conversations: press `Ctrl+N` and search by name or username, including people you've never messaged
 - Muting a thread with `m` in the thread list: muted threads are dimmed and never notify
+- Message requests in their own list: press `R` in the thread list to see them and `a` to accept one. Until you do, they never notify and the sender can't see that you've read them
 - Desktop notifications for messages in threads you aren't looking at; set `notify = false` to turn them off, or `notify_preview = false` to show only the sender
 - Unread markers; opening a thread marks it read, here and on Instagram (only while the terminal is focused)
 - Instant startup from a local cache
 - Reconnecting on its own after the connection drops or the computer sleeps
 
-**Next:** message requests, media (opened externally or shown inline on kitty, iTerm2 or sixel) and themes.
+**Next:** media (opened externally or shown inline on kitty, iTerm2 or sixel) and themes.
 
 ## Installing
 
