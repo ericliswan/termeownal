@@ -464,6 +464,38 @@ func TestMuted(t *testing.T) {
 	}
 }
 
+// A thread update sets whether a new thread is a request, then only a
+// snapshot or SetRequest changes it.
+func TestRequest(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+	dmThread := func(request bool) core.Thread {
+		return core.Thread{ID: dm, Title: "Ana", Members: []core.User{ana}, LastActivity: at(1), Request: request}
+	}
+	steps := []struct {
+		name string
+		do   func() error
+		want bool
+	}{
+		{"update, new thread", func() error { return s.UpdateThread(ctx, dmThread(true)) }, true},
+		{"update", func() error { return s.UpdateThread(ctx, dmThread(false)) }, true},
+		{"accepted", func() error { return s.SetRequest(ctx, dm, false) }, false},
+		{"update says request", func() error { return s.UpdateThread(ctx, dmThread(true)) }, false},
+		{"snapshot, request", func() error { return s.PutThreads(ctx, []core.Thread{dmThread(true)}) }, true},
+		{"snapshot, accepted", func() error { return s.PutThreads(ctx, []core.Thread{dmThread(false)}) }, false},
+		{"unknown thread", func() error { return s.SetRequest(ctx, group, true) }, false},
+	}
+	for _, st := range steps {
+		must(t, st.do())
+		if got := thread(t, s, dm).Request; got != st.want {
+			t.Fatalf("after %s: request = %v, want %v", st.name, got, st.want)
+		}
+	}
+	if _, threads, _ := s.Snapshot(ctx, 0); len(threads) != 1 {
+		t.Errorf("SetRequest on an unknown thread added one: %+v", threads)
+	}
+}
+
 func TestReplayChangesNothing(t *testing.T) {
 	s := newStore(t)
 	ctx := t.Context()

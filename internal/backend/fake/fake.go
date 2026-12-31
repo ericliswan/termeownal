@@ -289,6 +289,19 @@ func (b *Backend) Mute(_ context.Context, thread core.ThreadID, muted bool) erro
 	return b.echoLocked(core.ThreadMuted{Thread: thread, Muted: muted})
 }
 
+// AcceptRequest accepts a message request and queues the echo after
+// EchoDelay.
+func (b *Backend) AcceptRequest(_ context.Context, thread core.ThreadID) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	t, err := b.threadLocked(thread)
+	if err != nil {
+		return fmt.Errorf("fake: accept request: %w", err)
+	}
+	t.Request = false
+	return b.echoLocked(core.ThreadRequest{Thread: thread})
+}
+
 // ownMessageLocked finds one of the user's messages that isn't unsent.
 func (b *Backend) ownMessageLocked(thread core.ThreadID, msg core.MessageID) (*core.Message, error) {
 	t, err := b.threadLocked(thread)

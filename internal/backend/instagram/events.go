@@ -111,9 +111,10 @@ func (b *Backend) fail(err error) {
 	}
 }
 
-// handleDelta applies one delta. A message in a thread not seen yet, or a
-// rename, fetches the thread first, so the thread is stored before its
-// message.
+// handleDelta applies one delta. A message or folder change in a thread not
+// seen yet, or a rename, fetches the thread first, so the thread is stored
+// before its message. The folder matters even then: the app may have the
+// thread cached as a message request.
 func (b *Backend) handleDelta(ctx context.Context, d *slidetypes.Delta) error {
 	var msg *slidetypes.Message
 	switch data := d.Data.(type) {
@@ -133,7 +134,11 @@ func (b *Backend) handleDelta(ctx context.Context, d *slidetypes.Delta) error {
 
 	key, known := b.ids.key(short)
 	_, renamed := d.Data.(*slidetypes.UpdateThreadNameEvent)
-	if (msg != nil && !known) || renamed {
+	folder, moved := d.Data.(*slidetypes.UpdateThreadFolderEvent)
+	if moved && folder.Folder == "OTHER" {
+		moved = false // neither the inbox nor the requests
+	}
+	if ((msg != nil || moved) && !known) || renamed {
 		client, err := b.current()
 		if err != nil {
 			return err
@@ -188,6 +193,11 @@ func (b *Backend) handleDelta(ctx context.Context, d *slidetypes.Delta) error {
 	case *slidetypes.MuteThreadEvent:
 		if known {
 			return b.send(ctx, core.ThreadMuted{Thread: key, Muted: data.IsMutedNow})
+		}
+	case *slidetypes.UpdateThreadFolderEvent:
+		b.log.Debug().Str("folder", data.Folder).Msg("thread moved")
+		if moved {
+			return b.send(ctx, core.ThreadRequest{Thread: key, Request: isRequestFolder(data.Folder)})
 		}
 	default:
 		b.log.Debug().Str("type", d.TypeName).Msg("delta ignored")

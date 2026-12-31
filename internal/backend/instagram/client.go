@@ -52,6 +52,7 @@ type upstream interface {
 	LoadIndex(context.Context) (*types.PolarisViewer, *slidetypes.Mailbox, error)
 	ReloadIndex(context.Context) (bool, error)
 	GetMailbox(context.Context) (*slidetypes.MailboxResponse, error)
+	PaginateMailbox(context.Context, *slidetypes.PaginateMailboxRequest) (*slidetypes.PaginateMailboxResponse, error)
 	GetOwnFBID() int64
 	GetCookies() *cookies.Cookies
 	GetThread(context.Context, *slidetypes.GetThreadInfoRequest) (*slidetypes.ThreadInfoResponse, error)
@@ -66,6 +67,7 @@ type upstream interface {
 	EditMessage(context.Context, *slidetypes.EditMessageRequest) (*slidetypes.EditMessageResponse, error)
 	UnsendMessage(context.Context, *slidetypes.UnsendMessageRequest) (*slidetypes.UnsendMessageResponse, error)
 	MuteThread(context.Context, *slidetypes.MuteThreadRequest) (*slidetypes.MuteThreadResponse, error)
+	AcceptMessageRequest(context.Context, *slidetypes.AcceptMessageRequestRequest) (*slidetypes.AcceptMessageRequestResponse, error)
 	Connect(context.Context)
 	ForceReconnect()
 	Disconnect()
@@ -253,7 +255,46 @@ func (b *Backend) snapshot(ctx context.Context) (core.User, []core.Thread, error
 	}
 	// A warm or fast start with no threads has no username; the app keeps the
 	// cached one.
-	return me, threads, nil
+	return me, append(threads, b.requests(ctx, client, me.ID)...), nil
+}
+
+// folderPending is the mailbox folder message requests wait in.
+const folderPending = "PENDING"
+
+// maxRequestPages caps the calls each snapshot spends on message requests. A
+// page holds 5 threads.
+const maxRequestPages = 4
+
+// requests loads the newest message requests. The inbox matters more, so a
+// failure only leaves them out: cached ones stay as they are.
+func (b *Backend) requests(ctx context.Context, client upstream, me core.UserID) []core.Thread {
+	var threads []core.Thread
+	cursor := ""
+	for range maxRequestPages {
+		resp, err := client.PaginateMailbox(ctx, slidetypes.MakePaginateMailboxRequest(int64(me), cursor, folderPending, nil))
+		if err != nil {
+			b.log.Warn().Err(coreError(err)).Msg("message requests not loaded")
+			break
+		}
+		if resp.Mailbox == nil {
+			break
+		}
+		page := resp.Mailbox.ThreadsByFolder
+		for _, e := range page.Edges {
+			t := e.Node.AsIGDirectThread
+			if t == nil {
+				continue
+			}
+			b.learn(t)
+			thread := convertThread(t, me, b.log)
+			thread.Request = true // the folder asked for says so, whatever the thread does
+			threads = append(threads, thread)
+		}
+		if cursor = page.PageInfo.EndCursor; !page.PageInfo.HasNextPage || cursor == "" {
+			break
+		}
+	}
+	return threads
 }
 
 // reset replaces the client with one without saved state or seq ID, so the
@@ -465,6 +506,25 @@ func (b *Backend) Mute(ctx context.Context, thread core.ThreadID, muted bool) er
 		OfflineThreadingID: b.NewOTID(),
 	}); err != nil {
 		return fmt.Errorf("mute: %w", coreError(err))
+	}
+	return nil
+}
+
+// AcceptRequest moves a message request to the inbox.
+func (b *Backend) AcceptRequest(ctx context.Context, thread core.ThreadID) error {
+	client, err := b.current()
+	if err != nil {
+		return err
+	}
+	ids, err := b.idsFor(ctx, client, thread)
+	if err != nil {
+		return err
+	}
+	if _, err := client.AcceptMessageRequest(ctx, &slidetypes.AcceptMessageRequestRequest{
+		ThreadID:           ids.short,
+		OfflineThreadingID: b.NewOTID(),
+	}); err != nil {
+		return fmt.Errorf("accept request: %w", coreError(err))
 	}
 	return nil
 }

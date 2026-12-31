@@ -63,6 +63,10 @@ type Backend interface {
 	// with muted false turns them on. It may arrive back as a ThreadMuted.
 	Mute(ctx context.Context, thread ThreadID, muted bool) error
 
+	// AcceptRequest moves a message request to the inbox, which tells the
+	// sender it was accepted. It may arrive back as a ThreadRequest.
+	AcceptRequest(ctx context.Context, thread ThreadID) error
+
 	// SearchUsers finds people the user can message, best matches first.
 	SearchUsers(ctx context.Context, query string) ([]User, error)
 

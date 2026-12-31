@@ -197,6 +197,34 @@ func TestMarkReadClearsCachedUnread(t *testing.T) {
 	}
 }
 
+func TestAcceptRequestUpdatesTheCache(t *testing.T) {
+	b := restoredFake(t)
+	st := openStore(t)
+	ctx := context.Background()
+	_, threads, err := b.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := threads[0]
+	th.Request = true
+	if err := st.PutThreads(ctx, []core.Thread{th}); err != nil {
+		t.Fatal(err)
+	}
+	if msg := (actions{ctx: ctx, b: b, st: st}).AcceptRequest(th.ID)(); msg != nil {
+		t.Fatalf("AcceptRequest = %+v, want nil", msg)
+	}
+	_, cached, err := st.Snapshot(ctx, snapshotMessages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cached) != 1 || cached[0].Request {
+		t.Fatalf("cached threads = %+v, want one that isn't a request", cached)
+	}
+	if _, ok := (actions{ctx: ctx, b: b, st: st}).AcceptRequest(1)().(ui.ErrorMsg); !ok {
+		t.Fatal("accepting an unknown thread didn't fail")
+	}
+}
+
 func TestMuteUpdatesTheCache(t *testing.T) {
 	b := restoredFake(t)
 	st := openStore(t)
