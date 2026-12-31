@@ -96,13 +96,7 @@ func (s Search) Update(k tea.KeyPressMsg) (Search, SearchResult) {
 
 // Paste adds text to the query, on one line.
 func (s Search) Paste(text string) (Search, SearchResult) {
-	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, text)
-	return s.setQuery(s.query + text)
+	return s.setQuery(s.query + OneLine(text))
 }
 
 func (s Search) setQuery(q string) (Search, SearchResult) {
@@ -144,11 +138,7 @@ func (s Search) View() string {
 		b.WriteString(theme.Dim.Render("no one found") + "\n")
 	default:
 		for i, u := range s.found {
-			line := cmp.Or(u.Name, u.Username)
-			if u.Name != "" && u.Username != "" {
-				line += theme.Dim.Render(" @" + u.Username)
-			}
-			line = ansi.Truncate(" "+line, searchWidth-1, "…") + " "
+			line := ansi.Truncate(" "+userLine(u), searchWidth-1, "…") + " "
 			if i == s.sel {
 				line = theme.Banner.Render(ansi.Strip(line))
 			}
@@ -157,4 +147,23 @@ func (s Search) View() string {
 	}
 	b.WriteString("\n" + theme.Dim.Render("↑↓ choose · Enter open · Esc cancel"))
 	return theme.FocusedPane.Width(searchWidth+6).Padding(1, 2).Render(b.String())
+}
+
+// userLine is a person's name, then their username.
+func userLine(u core.User) string {
+	line := cmp.Or(u.Name, u.Username)
+	if u.Name != "" && u.Username != "" {
+		line += theme.Dim.Render(" @" + u.Username)
+	}
+	return line
+}
+
+// OneLine turns the control characters in pasted text into spaces.
+func OneLine(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
 }

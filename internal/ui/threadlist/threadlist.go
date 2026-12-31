@@ -58,6 +58,7 @@ func New(now func() time.Time) Model {
 	l.SetShowPagination(false)
 	l.SetFilteringEnabled(false)
 	l.DisableQuitKeybindings()
+	l.SetStatusBarItemName("thread", "threads") // "No threads." when empty
 	return Model{list: l}
 }
 

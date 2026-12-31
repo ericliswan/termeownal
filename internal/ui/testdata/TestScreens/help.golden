@@ -1,30 +1,30 @@
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓╭─────────────────────────────────────────────────────────────────╮
-┃Requests (2) · R show          ┃│                                                                 │
-┃           ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓           │
-┃▌ ● Priya  ┃                                                                          ┃           │
-┃▌   haha ye┃  Keys                                                                    ┃           │
+┃Requests (2┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓           │
 ┃           ┃                                                                          ┃           │
-┃  ● COMP200┃  Tab / Shift+Tab   move focus                                            ┃           │
-┃    wait wh┃  j k ↑ ↓           move; select a message                                ┃           │
-┃           ┃  Enter             open thread / send                                    ┃           │
-┃    Tom    ┃  Alt+Enter         new line in message                                   ┃           │
-┃    ok     ┃  :heart:           emoji; after :he, Tab or Enter picks                  ┃           │
-┃           ┃  g / G             top / bottom                                          ┃           │
-┃    James, ┃  PgUp              page up; at the top, load older                       ┃           │
-┃    ok     ┃  r                 reply to the message, or resend if it failed          ┃           │
-┃           ┃  e                 react to the message                                  ┃           │
-┃  ● Aisha  ┃  E / d             edit / unsend your message                            ┃           │
-┃    😭😭😭 ┃  m                 in the thread list, mute or unmute the thread         ┃           │
-┃           ┃  R / a             show message requests / accept one                    ┃           │
-┃    Dan    ┃  Ctrl+N            new message: search for someone                       ┃           │
-┃    You: br┃  Esc               cancel the reply or edit, or back to the thread list  ┃           │
-┃           ┃  ?                 this help                                             ┃           │
-┃    Film So┃  Ctrl+C            quit                                                  ┃           │
-┃    ok     ┃                                                                          ┃           │
-┃           ┃  Esc or ? to close                                                       ┃───────────╯
-┃    ゆき   ┃                                                                          ┃───────────╮
-┃    You: sl┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛           │
-┃                               ┃│>                                                                │
+┃▌ ● Priya  ┃  Keys                                                                    ┃           │
+┃▌   haha ye┃                                                                          ┃           │
+┃           ┃  Tab / Shift+Tab   move focus                                            ┃           │
+┃  ● COMP200┃  j k ↑ ↓           move; select a message                                ┃           │
+┃    wait wh┃  Enter             open thread / send                                    ┃           │
+┃           ┃  Alt+Enter         new line in message                                   ┃           │
+┃    Tom    ┃  :heart:           emoji; after :he, Tab or Enter picks                  ┃           │
+┃    ok     ┃  g / G             top / bottom                                          ┃           │
+┃           ┃  PgUp              page up; at the top, load older                       ┃           │
+┃    James, ┃  r                 reply to the message, or resend if it failed          ┃           │
+┃    ok     ┃  e                 react to the message                                  ┃           │
+┃           ┃  E / d             edit / unsend your message                            ┃           │
+┃  ● Aisha  ┃  m                 in the thread list, mute or unmute the thread         ┃           │
+┃    😭😭😭 ┃  /                 filter the thread list by name                        ┃           │
+┃           ┃  M                 show who's in the thread                              ┃           │
+┃    Dan    ┃  R / a             show message requests / accept one                    ┃           │
+┃    You: br┃  Ctrl+N            new message: search for someone                       ┃           │
+┃           ┃  Esc               cancel the reply or edit, or back to the thread list  ┃           │
+┃    Film So┃  ?                 this help                                             ┃           │
+┃    ok     ┃  Ctrl+C            quit                                                  ┃           │
+┃           ┃                                                                          ┃───────────╯
+┃    ゆき   ┃  Esc or ? to close                                                       ┃───────────╮
+┃    You: sl┃                                                                          ┃           │
+┃           ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛           │
 ┃                               ┃│>                                                                │
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛╰─────────────────────────────────────────────────────────────────╯
 ○ connecting… · @meow.tester                                                    ? help · ctrl+c quit
