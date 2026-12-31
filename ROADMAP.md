@@ -467,7 +467,8 @@ The cache is **disposable** (`meow --reset-cache`). Secrets never go in it.
 | `Alt+Enter` | newline |
 | `g` / `G` | top / bottom of chat |
 | `PgUp` at top | load older |
-| `/` | filter threads |
+| `/` | filter threads by title or member |
+| `M` | show the thread's members |
 | `Ctrl+N` | new DM |
 | `r` | reply to selected message (or retry if failed) |
 | `e` | react: quick reactions or search by shortcode; picking your current one removes it |
@@ -568,7 +569,7 @@ Throwaway code in `spike/`. Goal: prove every core call works and learn the ID m
 - [x] New DM with `SearchUsers` (`Ctrl+N`) (#94).
 - [x] Message requests in their own list (`R`): view + accept with `a` (#100).
 - [x] Mute and unmute with `m`; muted threads dimmed and silent (#85).
-- [ ] Thread filter, group member list.
+- [x] Thread filter with `/`, by title or member; member list with `M` (#103). Admins and nicknames not shown yet.
 - [ ] Content-type mapping table (§9) from Phase 0/1 logs.
 
 ### Phase 4 — Media · ~1 week

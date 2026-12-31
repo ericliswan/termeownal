@@ -64,6 +64,7 @@ termeownal talks to Instagram through [`instameow`](https://github.com/mautrix/m
 - Typing indicators both ways; set `send_typing = false` to stop sending yours
 - Emoji by name, as in Discord: type `:heart:` for ❤️, or pick from the matches shown after `:he`
 - New conversations: press `Ctrl+N` and search by name or username, including people you've never messaged
+- Finding a thread with `/`, by its title or by who's in it, and seeing a group's members with `M`
 - Muting a thread with `m` in the thread list: muted threads are dimmed and never notify
 - Message requests in their own list: press `R` in the thread list to see them and `a` to accept one. Until you do, they never notify and the sender can't see that you've read them
 - Desktop notifications for messages in threads you aren't looking at; set `notify = false` to turn them off, or `notify_preview = false` to show only the sender
