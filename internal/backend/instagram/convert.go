@@ -126,14 +126,20 @@ func convertMessage(m *slidetypes.Message, key core.ThreadID, log zerolog.Logger
 		log.Debug().Str("content_type", m.ContentType).Msg("message without an ID skipped")
 		return core.Message{}, false
 	}
-	log.Debug().Str("content_type", m.ContentType).Msg("message")
+	if a, ok := m.Content.Content.(*slidetypes.MessageContentAdminText); ok && a.IsReactionActionLog {
+		return core.Message{}, false
+	}
+	log.Debug().Str("content_type", m.ContentType).Str("content", m.Content.TypeName).Msg("message")
+	text, label := describe(m)
 	out := core.Message{
 		ID:          core.MessageID(id),
 		Thread:      key,
 		Sender:      core.UserID(m.SenderFBID),
 		At:          m.TimestampMS.Time,
-		Text:        m.TextBody,
+		Text:        text,
+		Label:       label,
 		ContentType: m.ContentType,
+		Forwarded:   m.IGDIsForwarded,
 		OTID:        m.OfflineThreadingID,
 	}
 	for _, e := range m.SlideEditHistory {
@@ -145,7 +151,7 @@ func convertMessage(m *slidetypes.Message, key core.ThreadID, log zerolog.Logger
 		out.ReplyTo.ID = core.MessageID(m.RepliedToMessageID)
 		if q := m.RepliedToMessage; q != nil {
 			out.ReplyTo.Sender = core.UserID(q.SenderFBID)
-			out.ReplyTo.Text = q.TextBody
+			out.ReplyTo.Text, out.ReplyTo.Label = describe(q)
 			out.ReplyTo.ContentType = q.ContentType
 		}
 	}

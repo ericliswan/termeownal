@@ -107,7 +107,7 @@ If the first message fails, its thread stays cached and can be retried after a r
 - Message IDs look like `mid.$<base64-ish>`. `id` and `message_id` are equal. The `SendMessage` response ID equals the echo's ID.
 - OTIDs are 19-digit numeric strings (`methods.GenerateEpochID()`).
 - **History contains `REACTION_LOG_XMAT` entries.** They have no text, `otid=262` and IDs that end in a run of `A`s. Don't render them as chat lines. Marking one as read still worked.
-- **`IGDSnippet` is filled only on live deltas** (`"You: <text>"` or `"<name>: <text>"`). It is empty in history, so the fallback for non-text messages must be `[ContentType]`.
+- **`IGDSnippet` is filled only on live deltas** (`"You: <text>"` or `"<name>: <text>"`). It is empty in history, so labels for non-text messages come from `content` instead, with `[ContentType]` when that's missing.
 - Content types seen: `TEXT`, `REACTION_LOG_XMAT`, `CUTOUT_STICKER_XMA`.
 - Live messages have an empty GraphQL `__typename`.
 - Folders: the mailbox gives `folder="PRIMARY"` and `system_folder="INBOX"`, but `GetThread` gives `folder=""`. Don't overwrite a stored folder with `""` from `GetThread`.
@@ -126,6 +126,7 @@ All three paths in AGENTS §6.5 worked:
 - Edits, unsends and read receipts in a 1:1.
 - Replies: `replied_to_message_id` and the embedded `replied_to_message` are read from upstream's types, not seen in a recorded payload. Is the ID the `mid.$…` form, and is the copy missing once the original is unsent? Sending sets only `ReplyToMessageID`, as upstream does.
 - `FetchThreadID` with a group key.
+- Content types other than the three in §7: labels are read from upstream's types, not from recorded payloads. To check: that a share has `target_url` and the author's username in `header_title_text`, that `dash_manifest` has `mediaPresentationDuration`, that `view_mode` separates view-once from view-twice, and that `igd_is_forwarded` is set on forwarded messages.
 - Mute: whether `MuteThread` echoes a `ChangeMuteSettings` delta to the device that sent it (meow updates its cache when the call succeeds, so either works), and whether the mailbox and `GetThread` both fill `is_muted` (upstream reads it from both; meow takes it only from the mailbox and keeps the cached value on a `GetThread`).
 - Instagram's message length limit (ROADMAP §18).
 
