@@ -294,10 +294,16 @@ func Render(thread core.Thread, me core.User, msgs []core.Message, selected core
 			q := "↪ " + QuoteText(thread, me, msgs, m.ReplyTo)
 			lines = append(lines, indent+theme.Dim.Render(ansi.Truncate(q, width-2, "…")))
 		}
+		if m.Forwarded {
+			lines = append(lines, indent+theme.Dim.Render("↪ forwarded"))
+		}
 		body := Body(*m)
 		if m.Text == "" {
 			body = theme.Dim.Render(body)
-		} else if !m.EditedAt.IsZero() {
+		} else if m.Label != "" {
+			body = theme.Dim.Render("["+m.Label+"]") + " " + m.Text
+		}
+		if m.Text != "" && !m.EditedAt.IsZero() {
 			body += " " + theme.Dim.Render("(edited)")
 		}
 		for _, l := range strings.Split(lipgloss.Wrap(body, width-2, ""), "\n") {
@@ -353,13 +359,10 @@ func reactionLine(rs []core.Reaction, me core.UserID) string {
 }
 
 // QuoteText is a quoted message on one line: the sender's name, then its
-// text or content type. A quote without either, which the service sends
+// text or label. A quote without either, which the service sends
 // for some replies, takes them from the message in msgs if it's loaded.
 func QuoteText(thread core.Thread, me core.User, msgs []core.Message, q core.Quote) string {
-	body := q.Text
-	if body == "" && q.ContentType != "" {
-		body = "[" + q.ContentType + "]"
-	}
+	body := content(q.Text, q.Label, q.ContentType)
 	if body == "" {
 		if i := slices.IndexFunc(msgs, func(o core.Message) bool { return o.ID == q.ID }); i >= 0 {
 			q.Sender, body = msgs[i].Sender, Body(msgs[i])
@@ -435,16 +438,25 @@ func typingLine(thread core.Thread, typing []core.UserID) string {
 // Visible reports whether m is a chat line; reaction log entries aren't.
 func Visible(m core.Message) bool { return m.ContentType != reactionLog }
 
-// Body is the text shown for a message: its text, or its content type for
-// messages without text.
+// Body is what's shown for a message on its own: its label, if any, then its
+// text. One with neither shows its content type.
 func Body(m core.Message) string {
 	if m.Unsent {
 		return "message unsent"
 	}
-	if m.Text != "" {
-		return m.Text
+	return content(m.Text, m.Label, m.ContentType)
+}
+
+func content(text, label, contentType string) string {
+	switch {
+	case label != "" && text != "":
+		return "[" + label + "] " + text
+	case label != "":
+		return "[" + label + "]"
+	case text != "" || contentType == "":
+		return text
 	}
-	return "[" + m.ContentType + "]"
+	return "[" + contentType + "]"
 }
 
 func daySeparator(t, now time.Time, width int) string {

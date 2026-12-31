@@ -1331,6 +1331,19 @@ func TestIncomingTextCantInjectEscapes(t *testing.T) {
 	}
 }
 
+// A quote is a copy of someone's message, so it needs cleaning as well.
+func TestQuoteCantInjectEscapes(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.press("enter")
+	id, _ := h.m.chat.Thread()
+	h.do(core.MessageAdded{Message: core.Message{ID: "mid.esc", Thread: id, Sender: 101, At: testNow, Text: "hi",
+		ReplyTo: core.Quote{ID: "mid.gone", Text: "a\x1b]0;pwned\x07b\x1b[2J", ContentType: "X\x1b[2J"}}})
+	got := h.m.threads[id].Messages[len(h.m.threads[id].Messages)-1].ReplyTo
+	if want := (core.Quote{ID: "mid.gone", Text: "a]0;pwnedb[2J", ContentType: "X[2J"}); got != want {
+		t.Fatalf("quote = %+v, want %+v", got, want)
+	}
+}
+
 func TestRunsInProgram(t *testing.T) {
 	b := newFake(t)
 	tm := teatest.NewTestModel(t, New(&backendActions{b: b}, clock), teatest.WithInitialTermSize(100, 30))
@@ -1363,6 +1376,21 @@ func (h *harness) loaded(msg core.Message) core.Message {
 	}
 	h.t.Fatalf("message %s not loaded", msg.ID)
 	return core.Message{}
+}
+
+// Instagram edits text, not the caption of a photo or a share.
+func TestCantEditLabelledMessage(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	target := h.sendOwn("look")
+	target.Label = "photo"
+	h.do(core.MessageAdded{Message: target})
+	if sel, _ := h.m.chat.Selected(); sel.Label != "photo" {
+		t.Fatalf("selected %+v, want the labelled message", sel)
+	}
+	h.press("E")
+	if h.m.focus == paneComposer || h.m.editing.ID != "" {
+		t.Fatalf("E started an edit: focus %d, editing %q", h.m.focus, h.m.editing.ID)
+	}
 }
 
 func TestEditOwnMessage(t *testing.T) {

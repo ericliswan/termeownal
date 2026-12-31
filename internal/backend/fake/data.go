@@ -34,6 +34,17 @@ const (
 	contentSticker     = "CUTOUT_STICKER_XMA"
 )
 
+// samples are messages that aren't plain text, one of each kind the user is
+// likely to get. The type names are made up; only the labels are shown.
+var samples = []core.Message{
+	{ContentType: "FAKE_IMAGE", Label: "photo"},
+	{ContentType: "FAKE_AUDIO", Label: "voice 0:08"},
+	{ContentType: "FAKE_REEL", Label: "reel by @cat.videos", Text: "this is so you"},
+	{ContentType: "FAKE_VIDEO", Label: "video 0:12"},
+	{ContentType: "FAKE_RAVEN", Label: "view-once photo"},
+	{ContentType: "FAKE_IMAGE", Label: "3 photos", Forwarded: true},
+}
+
 var me = core.User{ID: 100, Username: "meow.tester", Name: "Meow Tester"}
 
 var people = []core.User{
@@ -172,7 +183,7 @@ func seedData(now time.Time) []*seedThread {
 			case k%41 == 40:
 				m.ContentType = contentReactionLog
 			case k%67 == 66:
-				m.ContentType = contentSticker
+				m.ContentType, m.Label = contentSticker, "sticker"
 			default:
 				m.Text = lines[rng.IntN(len(lines))]
 			}
@@ -186,6 +197,10 @@ func seedData(now time.Time) []*seedThread {
 		// No rng calls from here: more would change the messages above.
 		for k := 3; k < len(t.history); k++ {
 			m, to := &t.history[k], t.history[k-3]
+			if k%19 == 18 && m.ContentType == contentText {
+				s := samples[k/19%len(samples)]
+				m.ContentType, m.Label, m.Text, m.Forwarded = s.ContentType, s.Label, s.Text, s.Forwarded
+			}
 			if k%23 == 22 && m.ContentType == contentText && to.ContentType != contentReactionLog {
 				m.ReplyTo = quote(to)
 			}
@@ -226,7 +241,7 @@ func seedRequests(last time.Time) []*seedThread {
 }
 
 func quote(m core.Message) core.Quote {
-	return core.Quote{ID: m.ID, Sender: m.Sender, Text: m.Text, ContentType: m.ContentType}
+	return core.Quote{ID: m.ID, Sender: m.Sender, Text: m.Text, Label: m.Label, ContentType: m.ContentType}
 }
 
 func defaultTitle(members []core.User) string {

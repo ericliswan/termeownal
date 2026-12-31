@@ -116,6 +116,13 @@ var migrations = []string{
 	// 7: message requests. Cached ones show as normal threads until the next
 	// snapshot.
 	`ALTER TABLE threads ADD COLUMN request INTEGER NOT NULL DEFAULT 0;`,
+	// 8: labels for photos, shares and other content, and forwarded
+	// messages. Cached messages are dropped so they load again with both.
+	`ALTER TABLE messages ADD COLUMN label TEXT NOT NULL DEFAULT '';
+	ALTER TABLE messages ADD COLUMN reply_label TEXT NOT NULL DEFAULT '';
+	ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0;
+	DELETE FROM messages WHERE send_state = 0;
+	UPDATE threads SET history_complete = 0;`,
 }
 
 // tables lists every table, for emptying the cache when the account changes.

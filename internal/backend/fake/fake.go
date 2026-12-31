@@ -273,7 +273,7 @@ func (b *Backend) Unsend(_ context.Context, thread core.ThreadID, msg core.Messa
 	if err != nil {
 		return fmt.Errorf("fake: unsend: %w", err)
 	}
-	m.Text, m.ContentType, m.Reactions, m.Unsent = "", "", nil, true
+	m.Text, m.Label, m.ContentType, m.Forwarded, m.Reactions, m.Unsent = "", "", "", false, nil, true
 	return b.echoLocked(core.MessageUnsent{Thread: thread, Message: msg})
 }
 
