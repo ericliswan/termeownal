@@ -130,7 +130,7 @@ Also: `LoadState(raw)` / `DumpState()` to save and restore reconnection state, `
 | New DM target | `GetUserForNewDM(ctx, fbid)`, `GetProfile(ctx, igid)` | 3 |
 | Reactions | `SendReaction(&CreateReactionRequest{…})` | 3 |
 | Edit / unsend | `EditMessage`, `UnsendMessage` | 3 |
-| Message requests | `AcceptMessageRequest` | 3 |
+| Message requests | `PaginateMailbox` (folder `PENDING`), `AcceptMessageRequest` | 3 |
 | Media download | `FetchMedia(ctx, mediaID, shortcode)` | 4 |
 | Media send | upload via `GetHTTP().SendMercuryUploadRequest(...)`, then `SendMedia(&SendMediaRequest{…})` — follow `igconnector/handlematrix.go` (`SendMedia` call) and `msgconv` | 4 |
 | ID lookup | `FetchThreadID(ctx, threadKey)` → `ThreadIGIDs{LongID, ShortID}` | 1 |
@@ -420,7 +420,7 @@ SQLite file `cache.db` in termeownal's data directory. Paths: use `adrg/xdg` (or
 |---|---|
 | `account` | `fbid` PK, `igid`, `username`, `display_name` (seq ID lives in the session file, §6.3) |
 | `users` | `fbid` PK, `igid`, `username`, `full_name`, `avatar_url`, `updated_at` |
-| `threads` | `thread_key` PK, `title`, `is_group`, `last_activity_ms`, `unread`, `marked_unread`, `muted`, `pinned`, `folder`, `image_url`, `history_complete` |
+| `threads` | `thread_key` PK, `title`, `is_group`, `last_activity_ms`, `unread`, `marked_unread`, `muted`, `request`, `pinned`, `image_url`, `history_complete` |
 | `thread_members` | `thread_key`, `user_fbid`, `nickname`, `is_admin`, `read_up_to_ms` |
 | `messages` | `id` PK, `thread_key`, `sender_fbid`, `ts_ms`, `kind`, `content_type`, `text`, `snippet`, `reply_to_id`, `reply_sender_fbid`, `reply_text`, `reply_content_type`, `edited_at`, `deleted`, `forwarded`, `otid`, `send_state` |
 | `reactions` | `message_id`, `user_fbid`, `emoji`, `log_message_id` (removals can arrive with sender 0; `docs/ids.md` §4) |
@@ -566,7 +566,7 @@ Throwaway code in `spike/`. Goal: prove every core call works and learn the ID m
 - [x] Reactions shown + send with `e` (small emoji picker, searchable by shortcode).
 - [x] Edits and unsends shown; edit/unsend your own (`EditMessage`, `UnsendMessage`).
 - [x] New DM with `SearchUsers` (`Ctrl+N`) (#94).
-- [ ] Message requests folder: view + accept.
+- [x] Message requests in their own list (`R`): view + accept with `a` (#100).
 - [x] Mute and unmute with `m`; muted threads dimmed and silent (#85).
 - [ ] Thread filter, group member list.
 - [ ] Content-type mapping table (§9) from Phase 0/1 logs.
@@ -681,7 +681,7 @@ termeownal/
 ## 18. Open questions
 
 - [ ] Final name?
-- [ ] Should message requests show in the main list (dimmed) or a separate tab?
+- [x] Should message requests show in the main list (dimmed) or a separate tab? A separate list, as on Instagram; they never notify or get marked read until accepted (#100).
 - [x] Typing indicators on or off by default (privacy)? On; `send_typing = false` stops sending yours, and others' still show.
 - [ ] Mark-as-read behavior: on open, or only after scrolling to bottom?
 - [ ] Encrypt the cache in v1, or document and defer?

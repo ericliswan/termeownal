@@ -122,7 +122,7 @@ All three paths in AGENTS §6.5 worked:
 ## 9. Not verified
 
 - **End-to-end encrypted chats:** the test phone offered no way to start one. Upstream doesn't support them (AGENTS §15). If a thread with an unfamiliar subtype or `input_mode` shows up, label it instead of failing.
-- **Message requests:** `PaginateMailbox` for folder `PENDING` returned nothing because no request existed. Revisit in Phase 3 with an account the test account doesn't follow.
+- **Message requests:** `PaginateMailbox` for folder `PENDING` returned nothing because no request existed. meow now lists that folder and accepts with `AcceptMessageRequest` (short ID, new OTID), both from upstream's types, not seen live. To check, with an account the test account doesn't follow: that `PENDING` lists the request, that `GetThread` fills `system_folder` (if it doesn't, a new request shows as a normal chat until a folder delta or the next start), and that accepting sends an `UpdateThreadFolderEvent`.
 - Edits, unsends and read receipts in a 1:1.
 - Replies: `replied_to_message_id` and the embedded `replied_to_message` are read from upstream's types, not seen in a recorded payload. Is the ID the `mid.$…` form, and is the copy missing once the original is unsent? Sending sets only `ReplyToMessageID`, as upstream does.
 - `FetchThreadID` with a group key.
