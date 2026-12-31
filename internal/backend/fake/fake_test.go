@@ -125,7 +125,7 @@ func TestSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotMe != me || len(threads) != len(threadSpecs) {
+	if gotMe != me || len(threads) != len(threadSpecs)+len(requesters) {
 		t.Fatalf("me = %+v, %d threads", gotMe, len(threads))
 	}
 	var groups, unread, replies int

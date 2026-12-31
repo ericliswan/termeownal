@@ -448,7 +448,8 @@ func (b *Backend) Close() {
 const searchLimit = 10
 
 // SearchUsers finds people whose username or name contains query, ignoring
-// case: those the user has threads with, then strangers.
+// case: those the user has threads with, then strangers, then those whose
+// requests are waiting.
 func (b *Backend) SearchUsers(_ context.Context, query string) ([]core.User, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -460,7 +461,7 @@ func (b *Backend) SearchUsers(_ context.Context, query string) ([]core.User, err
 		return nil, nil
 	}
 	var found []core.User
-	for _, u := range slices.Concat(people, strangers) {
+	for _, u := range slices.Concat(people, strangers, requesters) {
 		if strings.Contains(strings.ToLower(u.Username), q) || strings.Contains(strings.ToLower(u.Name), q) {
 			found = append(found, u)
 		}
@@ -492,7 +493,7 @@ func (b *Backend) newDMLocked(id core.ThreadID) (core.User, bool) {
 	if b.readyLocked() != nil || slices.ContainsFunc(b.threads, func(t *seedThread) bool { return t.ID == id }) {
 		return core.User{}, false
 	}
-	everyone := slices.Concat(people, strangers)
+	everyone := slices.Concat(people, strangers, requesters)
 	i := slices.IndexFunc(everyone, func(u core.User) bool { return core.ThreadID(u.ID) == id })
 	if i < 0 {
 		return core.User{}, false
@@ -554,7 +555,8 @@ func (b *Backend) goLocked(f func()) error {
 func (b *Backend) pick() core.Message {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	t := b.threads[b.rng.IntN(len(b.threads))]
+	inbox := slices.DeleteFunc(slices.Clone(b.threads), func(t *seedThread) bool { return t.Request })
+	t := inbox[b.rng.IntN(len(inbox))]
 	sender := t.Members[b.rng.IntN(len(t.Members))].ID
 	text := lines[b.rng.IntN(len(lines))]
 	return core.Message{Thread: t.ID, Sender: sender, Text: text}

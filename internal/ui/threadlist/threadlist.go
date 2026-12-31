@@ -44,7 +44,9 @@ func (i Item) FilterValue() string { return i.Thread.Title }
 
 // Model is the thread list.
 type Model struct {
-	list list.Model
+	list   list.Model
+	header string
+	w, h   int
 }
 
 // New returns an empty thread list. now is used to format times.
@@ -59,20 +61,32 @@ func New(now func() time.Time) Model {
 	return Model{list: l}
 }
 
-// SetItems replaces the threads, keeping the cursor on the same thread.
+// SetItems replaces the threads, keeping the cursor on the same thread, or
+// on the same row if that thread is gone.
 func (m *Model) SetItems(items []Item) {
 	sel, ok := m.Selected()
 	litems := make([]list.Item, len(items))
 	for i, it := range items {
 		litems[i] = it
 	}
+	row := min(m.list.Index(), len(items)-1)
 	m.list.SetItems(litems)
 	for i, it := range items {
 		if ok && it.Thread.ID == sel {
-			m.list.Select(i)
+			row = i
 		}
 	}
+	m.list.Select(max(row, 0))
 }
+
+// SetHeader shows a line above the threads, or none if it's empty.
+func (m *Model) SetHeader(header string) {
+	m.header = header
+	m.SetSize(m.w, m.h)
+}
+
+// Top moves the cursor to the first thread.
+func (m *Model) Top() { m.list.Select(0) }
 
 // Select moves the cursor to a thread, if it's in the list.
 func (m *Model) Select(id core.ThreadID) {
@@ -91,7 +105,13 @@ func (m Model) Selected() (core.ThreadID, bool) {
 }
 
 // SetSize sets the inner size of the list.
-func (m *Model) SetSize(w, h int) { m.list.SetSize(w, h) }
+func (m *Model) SetSize(w, h int) {
+	m.w, m.h = w, h
+	if m.header != "" {
+		h -= 2 // the header and a blank line
+	}
+	m.list.SetSize(w, max(h, 0))
+}
 
 // Update handles cursor movement.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -101,7 +121,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 // View renders the list.
-func (m Model) View() string { return m.list.View() }
+func (m Model) View() string {
+	if m.header == "" {
+		return m.list.View()
+	}
+	return theme.Dim.Render(ansi.Truncate(m.header, m.w, "…")) + "\n\n" + m.list.View()
+}
 
 // delegate draws each thread as a title line and a preview line.
 type delegate struct{ now func() time.Time }

@@ -53,7 +53,7 @@ type backendActions struct {
 	// reacted and removed are the last React call's arguments.
 	reacted string
 	removed bool
-	// changeErr, while set, fails Edit, Unsend and Mute.
+	// changeErr, while set, fails Edit, Unsend, Mute and AcceptRequest.
 	changeErr error
 	loads     int
 	sent      []core.Message
@@ -127,6 +127,10 @@ func (a *backendActions) Unsend(thread core.ThreadID, msg core.MessageID) tea.Cm
 
 func (a *backendActions) Mute(thread core.ThreadID, muted bool) tea.Cmd {
 	return a.call(func() error { return a.b.Mute(context.Background(), thread, muted) })
+}
+
+func (a *backendActions) AcceptRequest(thread core.ThreadID) tea.Cmd {
+	return a.call(func() error { return a.b.AcceptRequest(context.Background(), thread) })
 }
 
 func (a *backendActions) Notify(title, body string) tea.Cmd {
@@ -368,6 +372,11 @@ func TestScreens(t *testing.T) {
 		h.press("ctrl+n", "priya")
 		h.expire()
 		h.press("down")
+		golden.RequireEqual(t, h.screen())
+	})
+	t.Run("requests", func(t *testing.T) {
+		h := newHarness(t, 100, 30)
+		h.press("R", "enter")
 		golden.RequireEqual(t, h.screen())
 	})
 	t.Run("too small", func(t *testing.T) {
@@ -880,6 +889,7 @@ func TestNotifyOnlyWhenNotSeen(t *testing.T) {
 	var other, group, muted core.ThreadID
 	for id, st := range h.m.threads {
 		switch {
+		case st.Request:
 		case st.Muted:
 			muted = id
 		case st.IsGroup:
@@ -911,6 +921,109 @@ func TestNotifyOnlyWhenNotSeen(t *testing.T) {
 	}
 	if !slices.Equal(h.act.notified, want) {
 		t.Fatalf("notified %q, want %q", h.act.notified, want)
+	}
+}
+
+func TestRequests(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	if s := h.screen(); !strings.Contains(s, "Requests (2)") || strings.Contains(s, "Bento") {
+		t.Fatalf("want only a count of the requests in the inbox:\n%s", s)
+	}
+	first, _ := h.m.list.Selected()
+	h.press("R")
+	id, _ := h.m.list.Selected()
+	if s := h.screen(); !strings.Contains(s, "Message requests (2)") || !strings.Contains(s, "Bento") || !h.m.threads[id].Request {
+		t.Fatalf("want the requests after R:\n%s", s)
+	}
+	h.press("esc")
+	if got, _ := h.m.list.Selected(); got != first {
+		t.Fatalf("esc went to thread %d, want the inbox's first, %d", got, first)
+	}
+
+	// Reading one tells its sender nothing.
+	h.press("R", "enter", "r", "e", "E", "d")
+	if h.m.focus != paneChat || h.m.reply.ID != "" || h.m.reactTo.ID != "" {
+		t.Fatal("a request can be answered before it's accepted")
+	}
+	h.press("tab", "shift+tab", "shift+tab")
+	if h.m.focus == paneComposer {
+		t.Fatal("tab reaches the composer in a request")
+	}
+	h.do(core.ThreadUpdated{Thread: core.Thread{ID: id, Title: "renamed", Unread: true}})
+	if !h.m.threads[id].Request {
+		t.Fatal("a ThreadUpdated accepted the request")
+	}
+	h.do(tea.BlurMsg{})
+	h.do(core.MessageAdded{Message: core.Message{ID: "mid.more", Thread: id, Sender: core.UserID(id), At: testNow, Text: "hello?"}})
+	h.do(tea.FocusMsg{})
+	if len(h.act.notified) != 0 || len(h.act.read) != 0 || len(h.act.typing) != 0 {
+		t.Fatalf("a request notified %q, was marked read %d times or told of typing %d times", h.act.notified, len(h.act.read), len(h.act.typing))
+	}
+
+	h.m.setFocus(paneChat)
+	h.act.changeErr = errors.New("accept: boom")
+	h.press("a")
+	if !h.m.threads[id].Request || len(h.act.read) != 0 || !strings.Contains(h.screen(), "boom") {
+		t.Fatalf("a failed accept should change nothing and show the error:\n%s", h.screen())
+	}
+	h.act.changeErr = nil
+	h.press("a")
+	if e := h.nextEvent(); e != (core.ThreadRequest{Thread: id}) {
+		t.Fatalf("backend got %#v, want the request accepted", e)
+	}
+	if len(h.act.read) != 1 || h.act.read[0].ID != "mid.more" {
+		t.Fatalf("marked read %+v, want the newest message once accepted", h.act.read)
+	}
+	if got, _ := h.m.list.Selected(); got != id || h.m.requests || !strings.Contains(h.screen(), "Requests (1)") {
+		t.Fatalf("the list didn't follow the accepted thread to the inbox:\n%s", h.screen())
+	}
+	h.press("tab")
+	if h.m.focus != paneComposer {
+		t.Fatal("tab doesn't reach the composer after accepting")
+	}
+}
+
+func TestLastRequestAcceptedFromTheList(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.press("R", "a")
+	if !h.m.requests {
+		t.Fatal("left the requests while there's one to go")
+	}
+	id, _ := h.m.list.Selected()
+	h.press("a")
+	if got, _ := h.m.list.Selected(); h.m.requests || got != id || strings.Contains(h.screen(), "Requests (") {
+		t.Fatalf("want the inbox with the accepted thread selected:\n%s", h.screen())
+	}
+	if len(h.act.read) != 0 {
+		t.Fatal("marked a thread read that was never opened")
+	}
+	h.press("R")
+	if h.m.requests {
+		t.Fatal("R shows an empty list")
+	}
+}
+
+// A stranger's new thread can look like a normal one until its folder arrives.
+func TestOpenThreadBecomesRequest(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.press("enter", "hi")
+	id, _ := h.m.chat.Thread()
+	h.do(core.ThreadRequest{Thread: id, Request: true})
+	if h.m.focus != paneChat {
+		t.Fatal("still in the composer of a request")
+	}
+	if n := len(h.act.typing); n != 2 || h.act.typing[1].Active {
+		t.Fatalf("typing calls %+v, want a start then a stop", h.act.typing)
+	}
+}
+
+func TestNewDMWithRequester(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	h.searchFor("theo")
+	h.press("enter")
+	id, _ := h.m.chat.Thread()
+	if got, _ := h.m.list.Selected(); id != 302 || got != id || !h.m.requests || h.m.focus != paneChat {
+		t.Fatalf("want the request open, in the requests view:\n%s", h.screen())
 	}
 }
 

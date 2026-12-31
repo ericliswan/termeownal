@@ -191,11 +191,11 @@ func TestCacheShowsFirst(t *testing.T) {
 	if first.Me != me || len(first.Threads) != 1 || first.Threads[0].ID != cached.ID {
 		t.Errorf("first snapshot has %d threads, want only the cached one", len(first.Threads))
 	}
-	if len(second.Threads) != 10 {
-		t.Errorf("second snapshot has %d threads, want the backend's 10", len(second.Threads))
+	if len(second.Threads) != 12 {
+		t.Errorf("second snapshot has %d threads, want the backend's 12", len(second.Threads))
 	}
-	if _, threads, err := p.st.Snapshot(ctx, 1); err != nil || len(threads) != 11 {
-		t.Errorf("cache has %d threads (err %v), want the backend's 10 and the cached one", len(threads), err)
+	if _, threads, err := p.st.Snapshot(ctx, 1); err != nil || len(threads) != 13 {
+		t.Errorf("cache has %d threads (err %v), want the backend's 12 and the cached one", len(threads), err)
 	}
 }
 
