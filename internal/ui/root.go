@@ -693,7 +693,7 @@ func (m Model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case ok && s == "E":
-			if sel, ok := m.chat.Selected(); ok && m.own(sel) && sel.Text != "" {
+			if sel, ok := m.chat.Selected(); ok && m.own(sel) && sel.Text != "" && sel.Label == "" {
 				return m, m.edit(sel)
 			}
 			return m, nil
@@ -965,7 +965,7 @@ func (m *Model) replyOrRetry(id core.ThreadID) tea.Cmd {
 	case sel.State == core.SendFailed:
 		return m.retry(id)
 	case sel.State == core.Sent && !sel.Unsent:
-		m.setReply(core.Quote{ID: sel.ID, Sender: sel.Sender, Text: sel.Text, ContentType: sel.ContentType})
+		m.setReply(core.Quote{ID: sel.ID, Sender: sel.Sender, Text: sel.Text, Label: sel.Label, ContentType: sel.ContentType})
 		return m.setFocus(paneComposer)
 	}
 	return nil // still sending: it has no ID to reply to yet
@@ -1112,7 +1112,7 @@ func (m Model) own(msg core.Message) bool {
 
 // unsend clears a message the way taking it back does.
 func unsend(o *core.Message) {
-	o.Text, o.ContentType, o.Reactions, o.Unsent = "", "", nil, true
+	o.Text, o.Label, o.ContentType, o.Forwarded, o.Reactions, o.Unsent = "", "", "", false, nil, true
 }
 
 // change applies f to msg, showing the change before the service confirms
@@ -1498,8 +1498,9 @@ func cleanUser(u core.User) core.User {
 }
 
 func cleanMessage(msg core.Message) core.Message {
-	msg.Text, msg.ContentType = clean(msg.Text), cleanLine(msg.ContentType)
-	msg.ReplyTo.Text, msg.ReplyTo.ContentType = clean(msg.ReplyTo.Text), cleanLine(msg.ReplyTo.ContentType)
+	msg.Text, msg.Label, msg.ContentType = clean(msg.Text), cleanLine(msg.Label), cleanLine(msg.ContentType)
+	q := &msg.ReplyTo
+	q.Text, q.Label, q.ContentType = clean(q.Text), cleanLine(q.Label), cleanLine(q.ContentType)
 	msg.Reactions = slices.Clone(msg.Reactions)
 	for i := range msg.Reactions {
 		msg.Reactions[i].Emoji = cleanLine(msg.Reactions[i].Emoji)

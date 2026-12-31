@@ -1378,6 +1378,21 @@ func (h *harness) loaded(msg core.Message) core.Message {
 	return core.Message{}
 }
 
+// Instagram edits text, not the caption of a photo or a share.
+func TestCantEditLabelledMessage(t *testing.T) {
+	h := newHarness(t, 100, 30)
+	target := h.sendOwn("look")
+	target.Label = "photo"
+	h.do(core.MessageAdded{Message: target})
+	if sel, _ := h.m.chat.Selected(); sel.Label != "photo" {
+		t.Fatalf("selected %+v, want the labelled message", sel)
+	}
+	h.press("E")
+	if h.m.focus == paneComposer || h.m.editing.ID != "" {
+		t.Fatalf("E started an edit: focus %d, editing %q", h.m.focus, h.m.editing.ID)
+	}
+}
+
 func TestEditOwnMessage(t *testing.T) {
 	h := newHarness(t, 100, 30)
 	target := h.sendOwn("helo")

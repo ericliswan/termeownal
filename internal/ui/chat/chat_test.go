@@ -17,10 +17,13 @@
 package chat
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"termeownal/internal/core"
 )
@@ -106,6 +109,8 @@ func TestQuoteText(t *testing.T) {
 		{"text", core.Quote{ID: "x", Sender: ann.ID, Text: "hi  there\nyou"}, "Ann: hi there you"},
 		{"own", core.Quote{ID: "x", Sender: me.ID, Text: "hi"}, "You: hi"},
 		{"content type", core.Quote{ID: "x", Sender: ann.ID, ContentType: "IMAGE"}, "Ann: [IMAGE]"},
+		{"label", core.Quote{ID: "x", Sender: ann.ID, Label: "photo", ContentType: "IMAGE"}, "Ann: [photo]"},
+		{"label and text", core.Quote{ID: "x", Sender: ann.ID, Text: "look", Label: "photo"}, "Ann: [photo] look"},
 		{"empty, loaded", core.Quote{ID: "m1"}, "Ann: from the cache"},
 		{"empty, not loaded", core.Quote{ID: "gone"}, "a message"},
 		{"unknown sender", core.Quote{ID: "x", Sender: 9, Text: "hi"}, "hi"},
@@ -114,6 +119,37 @@ func TestQuoteText(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := QuoteText(thread, me, loaded, tt.q); got != tt.want {
 				t.Errorf("QuoteText = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenderLabels(t *testing.T) {
+	at := time.Date(2026, 10, 28, 15, 0, 0, 0, time.UTC)
+	ann := core.User{ID: 2, Name: "Ann Lee"}
+	thread := core.Thread{Members: []core.User{ann}}
+
+	tests := []struct {
+		name string
+		m    core.Message
+		want []string
+	}{
+		{"label", core.Message{Label: "photo", ContentType: "IMAGE"}, []string{"[photo]"}},
+		{"label and text", core.Message{Label: "reel by @cat", Text: "look"}, []string{"[reel by @cat] look"}},
+		{"content type", core.Message{ContentType: "IMAGE"}, []string{"[IMAGE]"}},
+		{"forwarded", core.Message{Label: "photo", Forwarded: true}, []string{"↪ forwarded", "[photo]"}},
+		{"edited", core.Message{Text: "hi", EditedAt: at}, []string{"hi (edited)"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.m.ID, tt.m.Sender, tt.m.At = "m1", ann.ID, at
+			lines, _ := Render(thread, core.User{ID: 1}, []core.Message{tt.m}, "", false, false, 60, at)
+			var got []string
+			for _, l := range lines {
+				got = append(got, strings.TrimSpace(ansi.Strip(l)))
+			}
+			if len(got) < len(tt.want) || !slices.Equal(got[len(got)-len(tt.want):], tt.want) {
+				t.Errorf("lines = %q, want them to end in %q", got, tt.want)
 			}
 		})
 	}
