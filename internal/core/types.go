@@ -81,9 +81,17 @@ type Message struct {
 	Thread ThreadID
 	Sender UserID
 	At     time.Time
-	// Text is empty for non-text messages; show ContentType instead.
-	Text        string
+	Text   string
+	// Label says what the part that isn't text is, e.g. "photo" or
+	// "voice 0:08"; empty for plain text. It can name a user or a song, so
+	// treat it like message text. A message can have both, e.g. a shared
+	// reel with a comment.
+	Label string
+	// ContentType is the service's own name for the kind of message. Show
+	// it when there's no Text or Label.
 	ContentType string
+	// Forwarded means the sender passed on a message from another chat.
+	Forwarded bool
 	// OTID is the offline threading ID chosen when sending. The echo of a
 	// sent message carries the same OTID, which is how it is matched.
 	OTID  string
@@ -94,8 +102,8 @@ type Message struct {
 	Reactions []Reaction
 	// EditedAt is when Text was last edited; zero if never.
 	EditedAt time.Time
-	// Unsent means the sender took the message back. Text, ContentType and
-	// Reactions are then empty.
+	// Unsent means the sender took the message back. Text, Label,
+	// ContentType, Forwarded and Reactions are then empty.
 	Unsent bool
 }
 
@@ -113,8 +121,9 @@ type Reaction struct {
 type Quote struct {
 	ID     MessageID
 	Sender UserID
-	// Text is empty for non-text messages; show ContentType instead.
+	// Text, Label and ContentType are as in Message.
 	Text        string
+	Label       string
 	ContentType string
 }
 
