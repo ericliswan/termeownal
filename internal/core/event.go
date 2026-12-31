@@ -110,6 +110,13 @@ type ThreadMuted struct {
 	Muted  bool
 }
 
+// ThreadRequest means the thread became a message request, or stopped being
+// one because the user accepted it, possibly on another device.
+type ThreadRequest struct {
+	Thread  ThreadID
+	Request bool
+}
+
 // ThreadUpdated carries a thread's current details. It comes before the
 // first event for a thread the backend hadn't reported yet.
 type ThreadUpdated struct{ Thread Thread }
@@ -136,6 +143,7 @@ func (ReactionRemoved) event() {}
 func (MessageEdited) event()   {}
 func (MessageUnsent) event()   {}
 func (ThreadMuted) event()     {}
+func (ThreadRequest) event()   {}
 func (ThreadUpdated) event()   {}
 func (SeqAdvanced) event()     {}
 func (SessionChanged) event()  {}

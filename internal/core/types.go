@@ -53,6 +53,10 @@ type Thread struct {
 	// Snapshot reports it: a ThreadUpdated keeps the known value, and
 	// ThreadMuted changes it.
 	Muted bool
+	// Request means someone the user hasn't accepted messages from started
+	// the thread. AcceptRequest accepts it. Like Muted, a ThreadUpdated for
+	// a known thread keeps the known value, and ThreadRequest changes it.
+	Request bool
 	// Messages holds the newest messages, oldest first, when the backend
 	// returns them with the thread. It may be empty.
 	Messages []Message

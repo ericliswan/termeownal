@@ -46,6 +46,12 @@ func idsOf(t *slidetypes.ThreadInfo) threadIDs {
 	return threadIDs{short: t.ID, long: t.ThreadID}
 }
 
+// isRequestFolder reports whether a folder holds message requests. SPAM is
+// what Instagram calls hidden requests.
+func isRequestFolder(folder string) bool {
+	return folder == folderPending || folder == "SPAM"
+}
+
 func convertThread(t *slidetypes.ThreadInfo, me core.UserID, log zerolog.Logger) core.Thread {
 	key := core.ThreadID(t.ThreadKey)
 	out := core.Thread{
@@ -54,6 +60,7 @@ func convertThread(t *slidetypes.ThreadInfo, me core.UserID, log zerolog.Logger)
 		LastActivity: t.LastActivityTimestampMS.Time,
 		Unread:       true,
 		Muted:        t.IsMuted != nil && *t.IsMuted,
+		Request:      isRequestFolder(t.SystemFolder),
 	}
 	var names []string
 	for _, u := range t.Users {
@@ -70,7 +77,7 @@ func convertThread(t *slidetypes.ThreadInfo, me core.UserID, log zerolog.Logger)
 	}
 	// shortcut: input_mode isn't checked as its usual values aren't known;
 	// label on it too once the debug log shows them.
-	log.Debug().Str("subtype", string(t.ThreadSubtype)).Int("input_mode", t.InputMode).Msg("thread")
+	log.Debug().Str("subtype", string(t.ThreadSubtype)).Int("input_mode", t.InputMode).Str("system_folder", t.SystemFolder).Msg("thread")
 	if !slices.Contains(knownSubtypes, t.ThreadSubtype) {
 		out.Title += " [" + string(t.ThreadSubtype) + "]"
 	}

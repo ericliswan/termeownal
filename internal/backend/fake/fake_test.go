@@ -478,6 +478,21 @@ func TestEditAndUnsend(t *testing.T) {
 	}
 }
 
+func TestAcceptRequest(t *testing.T) {
+	b := newBackend(t, Options{})
+	_, threads, _ := b.Snapshot(t.Context())
+	th := threads[0]
+	if err := b.AcceptRequest(t.Context(), th.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ev := next(t, b); ev != (core.ThreadRequest{Thread: th.ID}) {
+		t.Fatalf("echo = %+v", ev)
+	}
+	if err := b.AcceptRequest(t.Context(), 1); err == nil {
+		t.Error("accepted an unknown thread")
+	}
+}
+
 func TestMute(t *testing.T) {
 	b := newBackend(t, Options{})
 	_, threads, _ := b.Snapshot(t.Context())

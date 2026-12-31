@@ -61,7 +61,9 @@ type fakeUpstream struct {
 	ids     map[int64]*instameow.ThreadIGIDs       // FetchThreadID
 	pages   []*slidetypes.PaginateMessagesResponse // PaginateMessages, in turn; the last repeats
 	found   []*slidetypes.SearchResult             // SearchUsers
-	connect func(context.Context)                  // Connect's body; by default it waits for ctx
+	// PaginateMailbox, in turn; empty when they run out
+	requestPages []*slidetypes.MailboxPage
+	connect      func(context.Context) // Connect's body; by default it waits for ctx
 
 	mu       sync.Mutex
 	params   instameow.ClientParams
@@ -140,6 +142,18 @@ func (f *fakeUpstream) GetMailbox(context.Context) (*slidetypes.MailboxResponse,
 	return f.mailbox, nil
 }
 
+func (f *fakeUpstream) PaginateMailbox(_ context.Context, req *slidetypes.PaginateMailboxRequest) (*slidetypes.PaginateMailboxResponse, error) {
+	if err := f.call("PaginateMailbox", req); err != nil {
+		return nil, err
+	}
+	if len(f.requestPages) == 0 {
+		return &slidetypes.PaginateMailboxResponse{}, nil
+	}
+	page := f.requestPages[0]
+	f.requestPages = f.requestPages[1:]
+	return &slidetypes.PaginateMailboxResponse{Mailbox: page}, nil
+}
+
 func (*fakeUpstream) GetOwnFBID() int64 { return int64(testMe.ID) }
 
 func (f *fakeUpstream) GetCookies() *cookies.Cookies {
@@ -210,6 +224,10 @@ func (f *fakeUpstream) UnsendMessage(_ context.Context, req *slidetypes.UnsendMe
 
 func (f *fakeUpstream) MuteThread(_ context.Context, req *slidetypes.MuteThreadRequest) (*slidetypes.MuteThreadResponse, error) {
 	return &slidetypes.MuteThreadResponse{}, f.call("MuteThread", req)
+}
+
+func (f *fakeUpstream) AcceptMessageRequest(_ context.Context, req *slidetypes.AcceptMessageRequestRequest) (*slidetypes.AcceptMessageRequestResponse, error) {
+	return &slidetypes.AcceptMessageRequestResponse{}, f.call("AcceptMessageRequest", req)
 }
 
 func (f *fakeUpstream) SetTyping(_ context.Context, short string, typing bool) error {
@@ -344,15 +362,15 @@ func TestSnapshotResumes(t *testing.T) {
 		cold  bool
 	}{
 		{name: "fast", state: testState, seq: 400,
-			calls: []string{"LoadState", "GetMailbox"}},
+			calls: []string{"LoadState", "GetMailbox", "PaginateMailbox"}},
 		{name: "warm", seq: 400,
-			calls: []string{"ReloadIndex", "GetMailbox"}},
+			calls: []string{"ReloadIndex", "GetMailbox", "PaginateMailbox"}},
 		{name: "warm, state too old", state: testState, seq: 400, fail: map[string]error{"LoadState": instameow.ErrCachedStateTooOld},
-			calls: []string{"LoadState", "ReloadIndex", "GetMailbox"}},
+			calls: []string{"LoadState", "ReloadIndex", "GetMailbox", "PaginateMailbox"}},
 		{name: "cold", state: testState,
-			calls: []string{"LoadState", "LoadIndex"}, cold: true},
+			calls: []string{"LoadState", "LoadIndex", "PaginateMailbox"}, cold: true},
 		{name: "state rejected", state: testState, seq: 400, fail: map[string]error{"GetMailbox": types.ErrPleaseReloadPage},
-			calls: []string{"LoadState", "GetMailbox", "Disconnect", "LoadIndex"}, cold: true},
+			calls: []string{"LoadState", "GetMailbox", "Disconnect", "LoadIndex", "PaginateMailbox"}, cold: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeUpstream(t)
@@ -396,6 +414,72 @@ func TestSnapshotFails(t *testing.T) {
 	}
 }
 
+// requestPage is a page of the PENDING folder holding a 1:1 with each of from.
+func requestPage(next string, from ...core.User) *slidetypes.MailboxPage {
+	page := &slidetypes.MailboxPage{}
+	page.ThreadsByFolder.PageInfo = slidetypes.PageInfo{EndCursor: next, HasNextPage: next != ""}
+	for _, u := range from {
+		var e slidetypes.Node[slidetypes.WrappedThreadInfo]
+		e.Node.AsIGDirectThread = &slidetypes.ThreadInfo{
+			ID: fmt.Sprint(3400000000000000 + int64(u.ID)%100), ThreadKey: int64(u.ID), ThreadSubtype: slidetypes.ThreadSubtypeDirect,
+			Users: []*slidetypes.User{{InteropMessagingUserFBID: int64(u.ID), Username: u.Username}},
+		}
+		page.ThreadsByFolder.Edges = append(page.ThreadsByFolder.Edges, e)
+	}
+	return page
+}
+
+func TestSnapshotRequests(t *testing.T) {
+	erin := core.User{ID: 10000000000000005, Username: "erin.example"}
+	for _, tc := range []struct {
+		name  string
+		pages []*slidetypes.MailboxPage
+		fail  error
+		want  []core.UserID
+		calls int
+	}{
+		{name: "none", calls: 1},
+		{name: "two pages", pages: []*slidetypes.MailboxPage{requestPage("next", dave), requestPage("", erin)}, want: []core.UserID{dave.ID, erin.ID}, calls: 2},
+		{name: "endless pages", pages: slices.Repeat([]*slidetypes.MailboxPage{requestPage("next", dave)}, 9), want: slices.Repeat([]core.UserID{dave.ID}, maxRequestPages), calls: maxRequestPages},
+		{name: "fails", fail: httpclient.ErrRateLimited, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeUpstream(t)
+			f.requestPages = tc.pages
+			f.fail["PaginateMailbox"] = tc.fail
+			b := newTestBackend(t, f, testSession(testState, 400))
+			_, threads, err := b.Snapshot(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if inbox := threads[:len(fixtureThreads)]; !reflect.DeepEqual(inbox, fixtureThreads) {
+				t.Errorf("inbox = %+v", inbox)
+			}
+			var got []core.UserID
+			for _, th := range threads[len(fixtureThreads):] {
+				if !th.Request {
+					t.Errorf("thread %d isn't a request", th.ID)
+				}
+				got = append(got, th.Members[0].ID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("requests from %v, want %v", got, tc.want)
+			}
+			_, reqs := f.takeCalls()
+			reqs = slices.DeleteFunc(reqs, func(r any) bool { _, ok := r.(*slidetypes.PaginateMailboxRequest); return !ok })
+			if len(reqs) != tc.calls {
+				t.Fatalf("%d calls, want %d", len(reqs), tc.calls)
+			}
+			for i, r := range reqs {
+				req := r.(*slidetypes.PaginateMailboxRequest)
+				if want := map[bool]string{true: "", false: "next"}[i == 0]; req.Folder != "PENDING" || req.Cursor != want || req.ViewerFBID != int64(testMe.ID) {
+					t.Errorf("call %d = %+v", i, req)
+				}
+			}
+		})
+	}
+}
+
 func TestDeltas(t *testing.T) {
 	f := newFakeUpstream(t)
 	group := *f.mailbox.Mailbox.ThreadsByFolder.Edges[1].Node.AsIGDirectThread
@@ -406,9 +490,18 @@ func TestDeltas(t *testing.T) {
 		ThreadSubtype: slidetypes.ThreadSubtypeDirect,
 		Users:         []*slidetypes.User{{InteropMessagingUserFBID: int64(dave.ID), Username: dave.Username}},
 	}
+	f.threads["3400000000000006"] = &slidetypes.ThreadInfo{
+		ID: "3400000000000006", ThreadKey: 10000000000000006, ThreadID: "340282366841710300949128000000000000006",
+		ThreadSubtype: slidetypes.ThreadSubtypeDirect, SystemFolder: "PENDING",
+		Users: []*slidetypes.User{{InteropMessagingUserFBID: 10000000000000006, Username: "frank.example"}},
+	}
 	b := newTestBackend(t, f, testSession(testState, 400))
 	snapshot(t, b, f)
 
+	franksThread := core.Thread{
+		ID: 10000000000000006, Title: "frank.example", Unread: true, Request: true,
+		Members: []core.User{{ID: 10000000000000006, Username: "frank.example"}},
+	}
 	davesThread := core.Thread{ID: core.ThreadID(dave.ID), Title: dave.Username, Members: []core.User{dave}, Unread: true}
 	renamed := fixtureThreads[1]
 	renamed.Title = "Meow Club"
@@ -460,6 +553,14 @@ func TestDeltas(t *testing.T) {
 		{name: "mute", delta: `{"__typename":"SlideUQPPChangeMuteSettings","thread_fbid":"3400000000000002","is_muted_now":true}`,
 			want: []core.Event{core.ThreadMuted{Thread: 3400000000000002, Muted: true}}},
 		{name: "mute in an unknown thread", delta: `{"__typename":"SlideUQPPChangeMuteSettings","thread_fbid":"3400000000000008","is_muted_now":true}`},
+		{name: "folder change in an unknown thread", delta: `{"__typename":"SlideUQPPUpdateThreadFolder","thread_fbid":"3400000000000006","folder":"PENDING"}`,
+			want: []core.Event{core.ThreadUpdated{Thread: franksThread}, core.ThreadRequest{Thread: franksThread.ID, Request: true}}, calls: []string{"GetThread 3400000000000006"}},
+		{name: "request accepted", delta: `{"__typename":"SlideUQPPUpdateThreadFolder","thread_fbid":"3400000000000006","folder":"PRIMARY"}`,
+			want: []core.Event{core.ThreadRequest{Thread: franksThread.ID}}},
+		{name: "request hidden", delta: `{"__typename":"SlideUQPPUpdateThreadFolder","thread_fbid":"3400000000000006","folder":"SPAM"}`,
+			want: []core.Event{core.ThreadRequest{Thread: franksThread.ID, Request: true}}},
+		{name: "another folder", delta: `{"__typename":"SlideUQPPUpdateThreadFolder","thread_fbid":"3400000000000006","folder":"OTHER"}`},
+		{name: "another folder in an unknown thread", delta: `{"__typename":"SlideUQPPUpdateThreadFolder","thread_fbid":"3400000000000008","folder":"OTHER"}`},
 		{name: "no thread", delta: `{"__typename":"SlideUQPPCreate1To1Thread","thread_fbid":""}`},
 		{name: "unknown type", delta: `{"__typename":"SlideUQPPSomethingNew","thread_fbid":"3400000000000001"}`},
 		{name: "a thread termeownal can't show", delta: newMessage("mid.$live5", "3400000000000007", "3400000000000007", dave.ID),
@@ -663,7 +764,7 @@ func TestConnectRefreshes(t *testing.T) {
 	if _, _, err := b.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if calls, _ := f.takeCalls(); !slices.Equal(calls, []string{"ReloadIndex", "GetMailbox"}) {
+	if calls, _ := f.takeCalls(); !slices.Equal(calls, []string{"ReloadIndex", "GetMailbox", "PaginateMailbox"}) {
 		t.Errorf("calls = %q", calls)
 	}
 }
@@ -838,6 +939,15 @@ func TestSendAndMarkRead(t *testing.T) {
 		if want := map[bool]int{true: -1, false: 0}[muted]; mute.ThreadID != "3400000000000001" || mute.MuteSeconds != want || mute.OfflineThreadingID == "" {
 			t.Fatalf("mute %v = %+v", muted, mute)
 		}
+	}
+
+	if err := b.AcceptRequest(t.Context(), thread); err != nil {
+		t.Fatal(err)
+	}
+	_, reqs = f.takeCalls()
+	accept := reqs[0].(*slidetypes.AcceptMessageRequestRequest)
+	if accept.ThreadID != "3400000000000001" || accept.IGInboxFolder != nil || accept.OfflineThreadingID == "" {
+		t.Fatalf("accept = %+v", accept)
 	}
 
 	f.fail["SendMessage"] = httpclient.ErrRateLimited
