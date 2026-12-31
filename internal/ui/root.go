@@ -1499,6 +1499,7 @@ func cleanUser(u core.User) core.User {
 
 func cleanMessage(msg core.Message) core.Message {
 	msg.Text, msg.ContentType = clean(msg.Text), cleanLine(msg.ContentType)
+	msg.ReplyTo.Text, msg.ReplyTo.ContentType = clean(msg.ReplyTo.Text), cleanLine(msg.ReplyTo.ContentType)
 	msg.Reactions = slices.Clone(msg.Reactions)
 	for i := range msg.Reactions {
 		msg.Reactions[i].Emoji = cleanLine(msg.Reactions[i].Emoji)
